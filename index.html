@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ronda Control V10</title>
+<title>Ronda Control V11</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -21,6 +21,13 @@ button:disabled{opacity:.5}
 .record{border:1px solid #ccd6df;padding:12px;margin:8px 0;border-radius:8px;overflow-wrap:anywhere}
 small{color:#52677b}
 header small{color:white}
+.tab-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:14px 0}
+.tab-nav button{margin:0;padding:12px 6px;background:#dce6ee;color:#12334d;border:2px solid #c2d0dc;font-size:14px}
+.tab-nav button.active{background:#12334d;color:#fff;border-color:#12334d}
+.tab-panel{border:1px solid #d5dfe7;border-radius:12px;padding:14px;margin-top:10px}
+.tab-panel>h3{margin-top:4px}
+.tab-note{background:#fff7e6;border-left:4px solid #d49b27;padding:10px;border-radius:6px;font-size:14px}
+@media(max-width:420px){.tab-nav button{font-size:12px;padding:10px 3px}}
 #msg{white-space:pre-wrap}
 video,img{width:100%;max-width:400px}
 label{display:block;margin-top:8px}
@@ -50,7 +57,7 @@ label{display:block;margin-top:8px}
 
 <header>
 <h1>Ronda Control</h1>
-<small>Control de vigilancia · V10</small>
+<small>Control de vigilancia · V11</small>
 </header>
 
 <section id="login">
@@ -61,9 +68,15 @@ label{display:block;margin-top:8px}
 </section>
 
 <section id="super" hidden>
-<h2>Supervisor</h2>
+<h2>Panel del supervisor</h2>
 <p id="welcome"></p>
-<button id="openReport" class="main-report-button" type="button">REPORTE GENERAL DE VIGILANCIA</button>
+<nav class="tab-nav" aria-label="Secciones del supervisor">
+ <button type="button" class="active" data-tab="tab-vigilantes">VIGILANTES</button>
+ <button type="button" data-tab="tab-qr">CÓDIGOS QR</button>
+ <button type="button" data-tab="tab-historial">HISTORIAL</button>
+</nav>
+<div id="tab-vigilantes" class="tab-panel">
+<h3>VIGILANTES</h3>
 <button id="reload">Actualizar vigilantes</button>
 <div id="guards"></div>
 
@@ -73,33 +86,37 @@ label{display:block;margin-top:8px}
 <label>Contraseña (mínimo 8 caracteres)<input id="gp" type="password"></label>
 <label>Sede<select id="gs"></select></label>
 <button id="create">Crear vigilante</button>
-
-<hr>
-<h3>Puntos QR</h3>
+<p class="tab-note">Editar y desactivar están disponibles en cada vigilante. La eliminación definitiva requiere una operación segura adicional en el servicio de Supabase; por ahora puedes desactivar el acceso sin perder el historial.</p>
+</div>
+<div id="tab-qr" class="tab-panel" hidden>
+<h3>CÓDIGOS QR</h3>
+<h3>Crear Punto</h3>
 <label>Sede<select id="ps"></select></label>
 <label>Nombre<input id="pn"></label>
 <label>Código (hasta 17 caracteres)<input id="pc" maxlength="17"></label>
 <button id="add">Crear punto</button>
-<button id="points">Consultar e imprimir QR</button>
+<button id="points">Consultar QR</button>
 <div id="plist"></div>
 
 <hr>
-<h3>Creación masiva de puntos QR</h3>
+<h3>Carga Masiva QR</h3>
 <p class="bulk-help"><strong>Instrucciones:</strong> descarga la plantilla, escribe un punto por fila y completa las columnas <strong>Nombre</strong> y <strong>Codigo</strong>. Luego selecciona la sede en el campo anterior y carga el archivo diligenciado.</p>
 <button id="downloadBulkTemplate" type="button" class="action-button">DESCARGAR PLANTILLA EXCEL</button>
 <label>Archivo Excel o CSV<input id="bulkFile" type="file" accept=".xlsx,.xls,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"></label>
 <button id="bulkCreatePrint" class="action-button">CARGAR, CREAR E IMPRIMIR QR</button>
 <div id="bulkStatus" role="status" aria-live="polite"></div>
-
-<hr>
-<h3>Historial de turnos</h3>
-<button id="rounds">Consultar rondas</button>
-<button id="printRounds" class="action-button">IMPRIMIR HISTORIAL DE TURNOS</button>
+</div>
+<div id="tab-historial" class="tab-panel" hidden>
+<h3>HISTORIAL</h3>
+<button id="openReport" class="main-report-button" type="button">REPORTE GENERAL DE VIGILANCIA</button>
+<h3>Consulta de Rondas</h3>
+<button id="rounds">CONSULTAR RONDAS</button>
+<button id="printRounds" class="action-button">IMPRIMIR HISTORIAL DE TURNO</button>
 <div id="rlist"></div>
 <hr>
 
 <div id="reportSection">
-<h2>Reporte general de vigilancia</h2>
+<h3>Consulta Reporte General</h3>
 <p><small>Consulta registros sincronizados, puntos QR, novedades, fotografías y ubicaciones.</small></p>
 <label>Fecha desde<input type="date" id="reportFrom"></label>
 <label>Fecha hasta<input type="date" id="reportTo"></label>
@@ -108,6 +125,7 @@ label{display:block;margin-top:8px}
 <button id="runReport" class="action-button">CONSULTAR REPORTE GENERAL</button>
 <button id="printReport" disabled>IMPRIMIR REPORTE GENERAL</button>
 <div id="reportResults"></div>
+</div>
 </div>
 <button id="outS" class="danger">Cerrar sesión</button>
 </section>
@@ -234,7 +252,12 @@ $('enter').onclick=()=>action(async()=>{
  await show(p);$('pass').value='';
 });
 $('outS').onclick=$('outG').onclick=logout;
-$('openReport').onclick=()=>{$('reportSection').scrollIntoView({behavior:'smooth',block:'start'});msg('Reporte general de vigilancia.');};
+function selectSupervisorTab(id){
+ document.querySelectorAll('#super .tab-panel').forEach(panel=>panel.hidden=panel.id!==id);
+ document.querySelectorAll('#super [data-tab]').forEach(button=>button.classList.toggle('active',button.dataset.tab===id));
+}
+document.querySelectorAll('#super [data-tab]').forEach(button=>button.addEventListener('click',()=>selectSupervisorTab(button.dataset.tab)));
+$('openReport').onclick=()=>{selectSupervisorTab('tab-historial');$('reportSection').scrollIntoView({behavior:'smooth',block:'start'});msg('Reporte general de vigilancia.');};
 
 async function loadSuper(){
  sites=await check(sb.from('sedes').select('id,nombre').eq('activa',true).order('nombre'));
@@ -244,7 +267,9 @@ async function loadSuper(){
  for(const g of d.vigilantes||[]){
   guardFilter.add(new Option(g.nombre,g.id));const c=el('div');c.className='record';c.append(el('strong',g.nombre+' · '+g.codigo),el('p',(sites.find(s=>s.id===g.sede_id)?.nombre||'Sin sede')+' · '+(g.activo?'Activo':'Inactivo')));
   const b=el('button','Editar');b.onclick=()=>action(async()=>{const nombre=prompt('Nombre',g.nombre);if(nombre===null)return;const codigo=prompt('Código',g.codigo);if(codigo===null)return;const sede_id=prompt('ID de sede (dejar igual si no cambia)',g.sede_id);if(sede_id===null)return;const password=prompt('Nueva contraseña (vacío para conservar)','');if(password===null)return;await service('actualizar_vigilante',{id:g.id,nombre,codigo,sede_id,password});await loadSuper();msg('Actualizado');});
-  const t=el('button',g.activo?'Desactivar':'Activar');t.onclick=()=>action(async()=>{if(confirm('¿Cambiar estado?')){await service('cambiar_estado',{id:g.id,activo:!g.activo});await loadSuper();}});c.append(b,t);root.append(c);
+  const t=el('button',g.activo?'Desactivar':'Activar');t.onclick=()=>action(async()=>{if(confirm('¿Cambiar estado?')){await service('cambiar_estado',{id:g.id,activo:!g.activo});await loadSuper();}});
+  const del=el('button','Eliminar');del.disabled=true;del.title='Requiere habilitar eliminación segura de la cuenta en Supabase';
+  c.append(b,t,del);root.append(c);
  }
  guardFilter.value=selectedGuard;
 }
