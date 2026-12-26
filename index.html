@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ronda Control V9</title>
+<title>Ronda Control V10</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -50,7 +50,7 @@ label{display:block;margin-top:8px}
 
 <header>
 <h1>Ronda Control</h1>
-<small>Control de vigilancia · V9</small>
+<small>Control de vigilancia · V10</small>
 </header>
 
 <section id="login">
@@ -371,10 +371,37 @@ $('points').onclick=()=>action(async()=>{
  const root=$('plist');root.replaceChildren();
  for(const p of rows){
   const c=el('div');c.className='record';c.append(el('strong',p.codigo+' · '+p.nombre));
-  const b=el('button','Imprimir QR');b.onclick=()=>{try{const a=$('print');a.replaceChildren(makeQrLabel(p));a.hidden=false;window.print();}catch(e){msg(e.message);}};
-  c.append(b);root.append(c);
+  const printBtn=el('button','Imprimir QR');
+  printBtn.onclick=()=>{try{const a=$('print');a.replaceChildren(makeQrLabel(p));a.hidden=false;window.print();}catch(e){msg(e.message);}};
+  const editBtn=el('button','Editar');
+  editBtn.onclick=()=>action(async()=>{
+   const nombre=prompt('Nombre del punto:',p.nombre);
+   if(nombre===null)return;
+   const cleanName=nombre.trim();
+   if(!cleanName)throw Error('El nombre no puede quedar vacío.');
+   const codigoInput=prompt('Código QR (máximo 17 caracteres):',p.codigo);
+   if(codigoInput===null)return;
+   const codigo=codigoInput.trim().toUpperCase();
+   if(!/^[-A-Z0-9_]{1,17}$/.test(codigo))throw Error('Código inválido. Usa letras, números, guion o guion bajo (máximo 17 caracteres).');
+   if(codigo!==p.codigo){
+    const duplicate=await check(sb.from('puntos_qr').select('id').eq('sede_id',$('ps').value).eq('codigo',codigo).neq('id',p.id));
+    if(duplicate.length)throw Error('Ya existe otro punto con ese código en esta sede.');
+    if(!confirm('Cambiar el código hará que la etiqueta QR anterior deje de identificar este punto. Deberás imprimir una etiqueta nueva. ¿Deseas continuar?'))return;
+   }
+   await check(sb.from('puntos_qr').update({nombre:cleanName,codigo}).eq('id',p.id).eq('sede_id',$('ps').value));
+   msg('Punto QR actualizado.');
+   $('points').click();
+  });
+  const deleteBtn=el('button','Eliminar');
+  deleteBtn.onclick=()=>action(async()=>{
+   if(!confirm('¿Deseas retirar este punto QR de los puntos activos? Se conservarán los registros e historial anteriores.'))return;
+   await check(sb.from('puntos_qr').update({activo:false}).eq('id',p.id).eq('sede_id',$('ps').value));
+   msg('Punto QR eliminado de los activos. El historial se conservó.');
+   $('points').click();
+  });
+  c.append(printBtn,editBtn,deleteBtn);root.append(c);
  }
- if(!rows.length)root.append(el('p','No hay puntos.'));
+ if(!rows.length)root.append(el('p','No hay puntos QR activos en esta sede.'));
 });
 
 async function loadRounds(){
