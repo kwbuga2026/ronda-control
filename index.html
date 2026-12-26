@@ -82,7 +82,7 @@
 <body>
   <header>
     <h1>Ronda Control</h1>
-    <small>Control de vigilancia y rondas · Versión local</small>
+    <small>Control de vigilancia y rondas · Versión 4 · Supervisor local</small>
   </header>
 
   <section>
@@ -184,6 +184,16 @@
     <button id="showCatalog" class="secondary">Consultar catálogo</button>
     <div id="catalogList"></div>
   </section>
+  <section>
+    <h2>6. Intercambio con supervisor</h2>
+    <p>Comparte el catálogo con los vigilantes o reúne los respaldos de sus celulares. El intercambio es manual, no en tiempo real.</p>
+    <button id="exportCatalog" disabled>Descargar catálogo QR</button>
+    <label for="importFile">Seleccionar archivo JSON de catálogo o respaldo</label>
+    <input type="file" id="importFile" accept=".json,application/json">
+    <button id="importData" disabled>Importar archivo</button>
+    <p id="importStatus" role="status"></p>
+    <small>Los registros importados se añaden al historial local. No se borran los existentes. Comparte los archivos solo con personal autorizado: pueden contener fotos y ubicaciones.</small>
+  </section>
   <div id="printQR" hidden></div>
   <style>
     #printQR { text-align:center; background:white; color:black; padding:16px; }
@@ -267,7 +277,7 @@
       ["scan", "save", "nov"].forEach(id => {
         $(id).disabled = !ready || !active;
       });
-      ["refresh", "export", "addPoint", "showCatalog"].forEach(id => {
+      ["refresh", "export", "addPoint", "showCatalog", "exportCatalog", "importData"].forEach(id => {
         $(id).disabled = !ready;
       });
 
@@ -387,7 +397,7 @@
       try {
         const records = await readAll();
         const last = records
-          .filter(r => r.type === "inicio" || r.type === "fin")
+          .filter(r => !r.imported && (r.type === "inicio" || r.type === "fin"))
           .sort((a, b) => a.time.localeCompare(b.time))
           .pop();
 
@@ -763,6 +773,48 @@
 
       setTimeout(() => URL.revokeObjectURL(url), 10000);
       message("Exportación solicitada.");
+    });
+
+    function downloadJSON(data, filename) {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type:"application/json"}));
+      const a = document.createElement("a"); a.href = url; a.download = filename;
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    }
+    $("exportCatalog").onclick = () => run(async () => {
+      const points = (await readAll()).filter(r => r.type === "catalogo");
+      if (!points.length) return message("No hay puntos para exportar.");
+      downloadJSON(points, "ronda-catalogo-" + localDay(now()) + ".json");
+      message("Descarga del catálogo solicitada.");
+    });
+    $("importData").onclick = () => run(async () => {
+      const file = $("importFile").files[0];
+      if (!file) return message("Selecciona un archivo JSON primero.");
+      const data = JSON.parse(await file.text());
+      if (!Array.isArray(data)) throw Error("El archivo no contiene una lista de registros.");
+      const types = new Set(["catalogo", "inicio", "fin", "punto", "gps", "novedad"]);
+      const valid = data.every(r => r && typeof r.id === "string" && types.has(r.type) &&
+        typeof r.time === "string" && Number.isFinite(Date.parse(r.time)) &&
+        typeof r.company === "string" && typeof r.site === "string" &&
+        (r.type !== "catalogo" || (typeof r.name === "string" && typeof r.code === "string" && /^[-A-Z0-9_]{1,17}$/.test(r.code))));
+      if (!valid) throw Error("El archivo contiene registros no válidos. No se importó nada.");
+      if (!confirm("¿Importar " + data.length + " registros? Los existentes se conservarán.")) return;
+      const existing = await readAll();
+      const ids = new Set(existing.map(r => r.id));
+      const key = r => JSON.stringify([r.company.trim().toLowerCase(), r.site.trim().toLowerCase(), r.code]);
+      const keys = new Set(existing.filter(r => r.type === "catalogo").map(key));
+      let added = 0, skipped = 0;
+      for (const r of data) {
+        if (ids.has(r.id) || (r.type === "catalogo" && keys.has(key(r)))) { skipped++; continue; }
+        const record = {...r, imported:true};
+        await write(record); ids.add(r.id);
+        if (r.type === "catalogo") keys.add(key(r));
+        added++;
+      }
+      $("importFile").value = "";
+      $("importStatus").textContent = "Importados: " + added + " · Duplicados omitidos: " + skipped;
+      await loadCatalog();
+      message("Importación terminada. Pulsa Consultar registros para ver el historial.");
     });
 
     document.addEventListener("visibilitychange", () => {
