@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ronda Control V8</title>
+<title>Ronda Control V9</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -50,7 +50,7 @@ label{display:block;margin-top:8px}
 
 <header>
 <h1>Ronda Control</h1>
-<small>Control de vigilancia · V8</small>
+<small>Control de vigilancia · V9</small>
 </header>
 
 <section id="login">
@@ -85,7 +85,8 @@ label{display:block;margin-top:8px}
 
 <hr>
 <h3>Creación masiva de puntos QR</h3>
-<p class="bulk-help"><strong>Instrucciones:</strong> selecciona la sede en el campo anterior y carga un archivo Excel (.xlsx, .xls) o CSV. El archivo debe tener columnas <strong>Nombre</strong> y <strong>Codigo</strong>. También se acepta una primera columna para el nombre y una segunda para el código, sin encabezados.</p>
+<p class="bulk-help"><strong>Instrucciones:</strong> descarga la plantilla, escribe un punto por fila y completa las columnas <strong>Nombre</strong> y <strong>Codigo</strong>. Luego selecciona la sede en el campo anterior y carga el archivo diligenciado.</p>
+<button id="downloadBulkTemplate" type="button" class="action-button">DESCARGAR PLANTILLA EXCEL</button>
 <label>Archivo Excel o CSV<input id="bulkFile" type="file" accept=".xlsx,.xls,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"></label>
 <button id="bulkCreatePrint" class="action-button">CARGAR, CREAR E IMPRIMIR QR</button>
 <div id="bulkStatus" role="status" aria-live="polite"></div>
@@ -293,6 +294,31 @@ function makeQrLabel(point){
  const im=el('img');im.src=q.createDataURL(8,32);im.alt='Código QR '+point.codigo;card.append(im);
  card.append(el('small','Ronda Control'));return card;
 }
+$('downloadBulkTemplate').onclick=()=>{
+ if(!window.XLSX){msg('No se pudo preparar la plantilla. Revisa la conexión a internet y recarga la página.');return;}
+ const data=[
+  ['Nombre','Codigo']
+ ];
+ const sheet=XLSX.utils.aoa_to_sheet(data);
+ sheet['!cols']=[{wch:32},{wch:22}];
+ sheet['!autofilter']={ref:'A1:B1'};
+ const instructions=[
+  ['PLANTILLA PARA CARGA MASIVA DE PUNTOS QR'],
+  ['1. En la hoja "Puntos QR", escribe un punto por cada fila.'],
+  ['2. Columna A: Nombre del punto (ejemplo: Portería principal).'],
+  ['3. Columna B: Codigo único para el QR (ejemplo: PORTERIA).'],
+  ['4. No repitas códigos. Usa letras mayúsculas, números, guion o guion bajo.'],
+  ['5. No agregues filas de ejemplo como datos; escribe solo los puntos que deseas crear.'],
+  ['6. En Ronda Control, selecciona primero la sede correcta y carga este archivo.'],
+  ['7. Guarda el archivo en formato .xlsx antes de subirlo.']
+ ];
+ const guide=XLSX.utils.aoa_to_sheet(instructions);
+ guide['!cols']=[{wch:105}];
+ const book=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(book,sheet,'Puntos QR');
+ XLSX.utils.book_append_sheet(book,guide,'Instrucciones');
+ XLSX.writeFile(book,'Plantilla_Carga_Masiva_Puntos_QR.xlsx');
+};
 $('bulkCreatePrint').onclick=()=>action(async()=>{
  const sede_id=$('ps').value,file=$('bulkFile').files[0],status=$('bulkStatus');
  status.textContent='';
