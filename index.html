@@ -1,12 +1,12 @@
-
 <!doctype html>
 <html lang="es">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ronda Control V7</title>
+<title>Ronda Control V8</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
 *{box-sizing:border-box}
 body{font:16px system-ui,sans-serif;background:#eef2f6;color:#172b40;max-width:760px;margin:auto;padding:16px}
@@ -27,21 +27,20 @@ label{display:block;margin-top:8px}
 [hidden]{display:none!important}
 .action-button{background:#176b45!important;color:white!important;font-weight:bold}
 .main-report-button{
- background:#087b48!important;
- color:white!important;
- font-size:19px!important;
- font-weight:800!important;
- padding:18px!important;
- border:3px solid #075b36!important;
- margin:15px 0 20px!important;
- box-shadow:0 3px 8px #0003;
+ background:#087b48!important;color:white!important;font-size:19px!important;
+ font-weight:800!important;padding:18px!important;border:3px solid #075b36!important;
+ margin:15px 0 20px!important;box-shadow:0 3px 8px #0003;
 }
 .report-photo{max-width:260px;display:block;margin-top:10px;border-radius:8px}
+.bulk-help{background:#eef6fb;border-left:4px solid #176b45;padding:10px;border-radius:6px}
 @media print{
  body>*{display:none!important}
- body>#print:not([hidden]){display:block!important;max-width:none;margin:0;padding:10px;color:#000;background:#fff}
+ body>#print:not([hidden]){display:block!important;max-width:none;margin:0;padding:8mm;color:#000;background:#fff}
  #print img{max-width:65mm;width:auto;max-height:75mm;object-fit:contain}
  #print .print-card{border:1px solid #777;padding:12px;margin:10px 0;page-break-inside:avoid}
+ #print .qr-labels{display:grid;grid-template-columns:repeat(2,1fr);gap:8mm}
+ #print .qr-label{border:1px solid #333;padding:7mm;text-align:center;break-inside:avoid;page-break-inside:avoid;min-height:65mm}
+ #print .qr-label img{display:block;width:42mm;max-width:42mm;height:42mm;max-height:42mm;margin:4mm auto}
  #print h1,#print h2{margin-bottom:10px}
  #print p{margin:5px 0}
 }
@@ -51,7 +50,7 @@ label{display:block;margin-top:8px}
 
 <header>
 <h1>Ronda Control</h1>
-<small>Control de vigilancia · V7</small>
+<small>Control de vigilancia · V8</small>
 </header>
 
 <section id="login">
@@ -64,12 +63,7 @@ label{display:block;margin-top:8px}
 <section id="super" hidden>
 <h2>Supervisor</h2>
 <p id="welcome"></p>
-
-<!-- BOTÓN PRINCIPAL DE ACCESO AL REPORTE -->
-<button id="openReport" class="main-report-button" type="button">
-REPORTE GENERAL DE VIGILANCIA
-</button>
-
+<button id="openReport" class="main-report-button" type="button">REPORTE GENERAL DE VIGILANCIA</button>
 <button id="reload">Actualizar vigilantes</button>
 <div id="guards"></div>
 
@@ -90,43 +84,42 @@ REPORTE GENERAL DE VIGILANCIA
 <div id="plist"></div>
 
 <hr>
+<h3>Creación masiva de puntos QR</h3>
+<p class="bulk-help"><strong>Instrucciones:</strong> selecciona la sede en el campo anterior y carga un archivo Excel (.xlsx, .xls) o CSV. El archivo debe tener columnas <strong>Nombre</strong> y <strong>Codigo</strong>. También se acepta una primera columna para el nombre y una segunda para el código, sin encabezados.</p>
+<label>Archivo Excel o CSV<input id="bulkFile" type="file" accept=".xlsx,.xls,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"></label>
+<button id="bulkCreatePrint" class="action-button">CARGAR, CREAR E IMPRIMIR QR</button>
+<div id="bulkStatus" role="status" aria-live="polite"></div>
+
+<hr>
 <h3>Historial de turnos</h3>
 <button id="rounds">Consultar rondas</button>
 <button id="printRounds" class="action-button">IMPRIMIR HISTORIAL DE TURNOS</button>
 <div id="rlist"></div>
-
 <hr>
 
-<!-- SECCIÓN DEL REPORTE -->
 <div id="reportSection">
 <h2>Reporte general de vigilancia</h2>
 <p><small>Consulta registros sincronizados, puntos QR, novedades, fotografías y ubicaciones.</small></p>
-
 <label>Fecha desde<input type="date" id="reportFrom"></label>
 <label>Fecha hasta<input type="date" id="reportTo"></label>
 <label>Sede<select id="reportSite"><option value="">Todas las sedes</option></select></label>
 <label>Vigilante<select id="reportGuard"><option value="">Todos los vigilantes</option></select></label>
-
 <button id="runReport" class="action-button">CONSULTAR REPORTE GENERAL</button>
 <button id="printReport" disabled>IMPRIMIR REPORTE GENERAL</button>
 <div id="reportResults"></div>
 </div>
-
 <button id="outS" class="danger">Cerrar sesión</button>
 </section>
 
 <div id="guard" hidden>
 <section>
 <h2>Turno</h2>
-<p id="who"></p>
-<p id="status"></p>
-<small id="gps">GPS inactivo</small>
+<p id="who"></p><p id="status"></p><small id="gps">GPS inactivo</small>
 <button id="start">Iniciar turno</button>
 <button id="stop" class="danger">Finalizar turno</button>
 <button id="sync">Sincronizar pendientes</button>
 <button id="outG">Cerrar sesión</button>
 </section>
-
 <section>
 <h2>Punto de control</h2>
 <label>Código QR<input id="point"></label>
@@ -137,26 +130,19 @@ REPORTE GENERAL DE VIGILANCIA
 <label>Observaciones<textarea id="note"></textarea></label>
 <button id="save">Guardar punto</button>
 </section>
-
 <section>
 <h2>Novedad</h2>
 <select id="kind">
-<option>Incidente</option>
-<option>Daños</option>
-<option>Puertas o ventanas abiertas</option>
-<option>Personas o vehículos no autorizados</option>
-<option>Luces apagadas</option>
-<option>Otra novedad</option>
+<option>Incidente</option><option>Daños</option><option>Puertas o ventanas abiertas</option>
+<option>Personas o vehículos no autorizados</option><option>Luces apagadas</option><option>Otra novedad</option>
 </select>
 <textarea id="detail" placeholder="Describe lo sucedido"></textarea>
 <label>Foto opcional<input id="novPhoto" type="file" accept="image/*" capture="environment"></label>
 <button id="nov">Registrar novedad</button>
 </section>
-
 <section>
 <h2>Historial local</h2>
-<button id="hist">Consultar mis registros</button>
-<div id="history"></div>
+<button id="hist">Consultar mis registros</button><div id="history"></div>
 </section>
 </div>
 
@@ -165,743 +151,289 @@ REPORTE GENERAL DE VIGILANCIA
 
 <script>
 const $=id=>document.getElementById(id);
-
 const url='https://ogksyyzhdcoefohpafer.supabase.co';
 const key='sb_publishable_En8X0zS3FHl4UKtUtnI4rg_9OstaNOF';
 const sb=window.supabase.createClient(url,key);
-
 let user=null,profile=null,siteName='',db=null,turn=null;
 let sites=[],timer=null,stream=null,scanTimer=null,camVersion=0;
 let working=false,syncing=false,gpsBusy=false;
 let lastRounds=[],lastRoundsUsers=[],lastRoundsSites=[];
 let reportRows=[],reportRounds=[],reportUsers=[],reportSites=[],reportPoints=[];
-
-const el=(tag,s)=>{
- const e=document.createElement(tag);
- if(s!==undefined)e.textContent=s;
- return e;
-};
+const el=(tag,s)=>{const e=document.createElement(tag);if(s!==undefined)e.textContent=s;return e;};
 const msg=s=>$('msg').textContent=s;
 const now=()=>new Date().toISOString();
 const uid=()=>crypto.randomUUID();
-const check=async q=>{
- const {data,error}=await q;
- if(error)throw error;
- return data;
-};
+const check=async q=>{const {data,error}=await q;if(error)throw error;return data;};
 
 async function service(accion,payload={}){
- const {data:{session},error}=await sb.auth.getSession();
- if(error)throw error;
- const h={'Content-Type':'application/json',apikey:key};
- if(session)h.Authorization='Bearer '+session.access_token;
- const r=await fetch(url+'/functions/v1/smart-service',{
-  method:'POST',headers:h,
-  body:JSON.stringify({accion,...payload})
- });
- const d=await r.json();
- if(!r.ok)throw Error(d.error||'Error del servicio');
- return d;
+ const {data:{session},error}=await sb.auth.getSession();if(error)throw error;
+ const h={'Content-Type':'application/json',apikey:key};if(session)h.Authorization='Bearer '+session.access_token;
+ const r=await fetch(url+'/functions/v1/smart-service',{method:'POST',headers:h,body:JSON.stringify({accion,...payload})});
+ const d=await r.json();if(!r.ok)throw Error(d.error||'Error del servicio');return d;
 }
 
 // Almacenamiento local original: no cambiar nombre ni versión.
 const req=indexedDB.open('ronda-control-v5-segura',1);
-req.onupgradeneeded=()=>{
- if(!req.result.objectStoreNames.contains('events')){
-  req.result.createObjectStore('events',{keyPath:'id'});
- }
-};
-req.onsuccess=()=>{
- db=req.result;
- db.onversionchange=()=>{
-  db.close();db=null;msg('Recarga la página.');
- };
-};
+req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('events'))req.result.createObjectStore('events',{keyPath:'id'});};
+req.onsuccess=()=>{db=req.result;db.onversionchange=()=>{db.close();db=null;msg('Recarga la página.');};};
 req.onerror=()=>msg('No se pudo abrir el almacenamiento local.');
-
-function ready(){
- return new Promise((resolve,reject)=>{
-  if(db)return resolve();
-  if(req.readyState==='done')return reject(Error('Almacenamiento no disponible'));
-  req.addEventListener('success',resolve,{once:true});
-  req.addEventListener('error',reject,{once:true});
- });
-}
-async function all(){
- await ready();
- return new Promise((res,rej)=>{
-  const r=db.transaction('events').objectStore('events').getAll();
-  r.onsuccess=()=>res(r.result);
-  r.onerror=()=>rej(r.error);
- });
-}
-async function put(r){
- await ready();
- return new Promise((res,rej)=>{
-  const t=db.transaction('events','readwrite');
-  t.objectStore('events').put(r);
-  t.oncomplete=res;
-  t.onerror=()=>rej(t.error);
-  t.onabort=()=>rej(t.error||Error('No se guardó'));
- });
-}
-const mine=async()=>(await all())
- .filter(r=>r.owner===user?.id)
- .sort((a,b)=>a.seq-b.seq);
-
-async function enqueue(type,extra={}){
- if(!user||profile.rol!=='vigilante')throw Error('Inicia sesión');
- const rows=await mine();
- const r={
-  id:uid(),owner:user.id,site:profile.sede_id,
-  type,time:now(),seq:(rows.at(-1)?.seq||0)+1,
-  synced:false,...extra
- };
- await put(r);
- return r;
-}
+function ready(){return new Promise((resolve,reject)=>{if(db)return resolve();if(req.readyState==='done')return reject(Error('Almacenamiento no disponible'));req.addEventListener('success',resolve,{once:true});req.addEventListener('error',reject,{once:true});});}
+async function all(){await ready();return new Promise((res,rej)=>{const r=db.transaction('events').objectStore('events').getAll();r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
+async function put(r){await ready();return new Promise((res,rej)=>{const t=db.transaction('events','readwrite');t.objectStore('events').put(r);t.oncomplete=res;t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error||Error('No se guardó'));});}
+const mine=async()=>(await all()).filter(r=>r.owner===user?.id).sort((a,b)=>a.seq-b.seq);
+async function enqueue(type,extra={}){if(!user||profile.rol!=='vigilante')throw Error('Inicia sesión');const rows=await mine();const r={id:uid(),owner:user.id,site:profile.sede_id,type,time:now(),seq:(rows.at(-1)?.seq||0)+1,synced:false,...extra};await put(r);return r;}
 
 function ui(){
  const g=!!user&&profile?.rol==='vigilante';
- $('start').disabled=!g||!!turn||working;
- $('stop').disabled=!g||!turn||working;
+ $('start').disabled=!g||!!turn||working;$('stop').disabled=!g||!turn||working;
  for(const id of ['save','nov','scan'])$(id).disabled=!g||!turn||working;
- $('sync').disabled=!g||syncing||working;
- $('outG').disabled=!!turn||working||syncing;
+ $('sync').disabled=!g||syncing||working;$('outG').disabled=!!turn||working||syncing;
  $('status').textContent=turn?'Turno activo':'Sin turno activo';
 }
-
 async function remote(r){
- if(r.owner!==user.id||r.site!==profile.sede_id){
-  throw Error('La sede o el usuario cambió. Consulta al supervisor.');
- }
- if(r.type==='inicio'){
-  const {error}=await sb.from('rondas').insert({
-   id:r.id,sede_id:r.site,vigilante_id:r.owner,inicio:r.time
-  });
-  if(error&&error.code!=='23505')throw error;
-  return;
- }
- if(r.type==='fin'){
-  await check(sb.from('rondas').update({fin:r.time})
-   .eq('id',r.round).eq('vigilante_id',r.owner));
-  return;
- }
+ if(r.owner!==user.id||r.site!==profile.sede_id)throw Error('La sede o el usuario cambió. Consulta al supervisor.');
+ if(r.type==='inicio'){const {error}=await sb.from('rondas').insert({id:r.id,sede_id:r.site,vigilante_id:r.owner,inicio:r.time});if(error&&error.code!=='23505')throw error;return;}
+ if(r.type==='fin'){await check(sb.from('rondas').update({fin:r.time}).eq('id',r.round).eq('vigilante_id',r.owner));return;}
  let point=null;
- if(r.type==='punto'){
-  const d=await service('consultar_punto',{codigo:r.point});
-  if(!d.punto?.id)throw Error('No se recibió el punto QR');
-  point=d.punto.id;
- }
+ if(r.type==='punto'){const d=await service('consultar_punto',{codigo:r.point});if(!d.punto?.id)throw Error('No se recibió el punto QR');point=d.punto.id;}
  let photo=null;
- if(r.photo){
-  photo=r.owner+'/'+r.round+'/'+r.id;
-  const {error}=await sb.storage.from('evidencias-rondas').upload(
-   photo,r.photo,{contentType:r.photo.type||'image/jpeg',upsert:false}
-  );
-  if(error&&
-   !(/already exists|duplicate/i.test(error.message)||
-   String(error.statusCode)==='409'))throw error;
- }
- const detail=r.type==='punto'
-  ?[r.point,r.note].filter(Boolean).join(' · ')
-  :r.type==='novedad'?[r.kind,r.detail].join(' · '):'Ubicación periódica';
-
- const {error}=await sb.from('registros').insert({
-  id:r.id,ronda_id:r.round,punto_id:point,tipo:r.type,
-  fecha:r.time,detalle:detail,foto_ruta:photo,
-  latitud:r.lat??null,longitud:r.lon??null
- });
+ if(r.photo){photo=r.owner+'/'+r.round+'/'+r.id;const {error}=await sb.storage.from('evidencias-rondas').upload(photo,r.photo,{contentType:r.photo.type||'image/jpeg',upsert:false});if(error&&!(/already exists|duplicate/i.test(error.message)||String(error.statusCode)==='409'))throw error;}
+ const detail=r.type==='punto'?[r.point,r.note].filter(Boolean).join(' · '):r.type==='novedad'?[r.kind,r.detail].join(' · '):'Ubicación periódica';
+ const {error}=await sb.from('registros').insert({id:r.id,ronda_id:r.round,punto_id:point,tipo:r.type,fecha:r.time,detalle:detail,foto_ruta:photo,latitud:r.lat??null,longitud:r.lon??null});
  if(error&&error.code!=='23505')throw error;
 }
-
 async function sync(){
- if(syncing||!user||profile?.rol!=='vigilante')return;
- syncing=true;ui();
- try{
-  const rows=await mine();
-  for(const r of rows.filter(x=>!x.synced)){
-   if(!navigator.onLine)throw Error('Sin conexión');
-   await remote(r);
-   r.synced=true;
-   await put(r);
-  }
-  const n=(await mine()).filter(r=>!r.synced).length;
-  msg(n?'Pendientes: '+n:'Sincronización al día.');
- }catch(e){
-  msg('Pendiente de sincronizar: '+e.message);
- }finally{
-  syncing=false;ui();
- }
+ if(syncing||!user||profile?.rol!=='vigilante')return;syncing=true;ui();
+ try{const rows=await mine();for(const r of rows.filter(x=>!x.synced)){if(!navigator.onLine)throw Error('Sin conexión');await remote(r);r.synced=true;await put(r);}const n=(await mine()).filter(r=>!r.synced).length;msg(n?'Pendientes: '+n:'Sincronización al día.');}
+ catch(e){msg('Pendiente de sincronizar: '+e.message);}finally{syncing=false;ui();}
 }
-
-async function action(fn){
- if(working)return;
- working=true;ui();
- try{await fn();}
- catch(e){msg('Error: '+e.message);}
- finally{working=false;ui();}
-}
-
-function gpsPos(){
- return new Promise((res,rej)=>{
-  if(!navigator.geolocation)return rej(Error('GPS no disponible'));
-  navigator.geolocation.getCurrentPosition(
-   p=>res({lat:p.coords.latitude,lon:p.coords.longitude}),
-   e=>rej(Error(e.message)),
-   {enableHighAccuracy:true,timeout:12000,maximumAge:0}
-  );
- });
-}
-
-async function gps(){
- if(!turn||gpsBusy||working)return;
- const t=turn;gpsBusy=true;
- try{
-  const pos=await gpsPos();
-  if(turn?.id!==t.id)return;
-  await enqueue('gps',{round:t.id,...pos});
-  $('gps').textContent='GPS registrado: '+new Date().toLocaleTimeString('es-CO');
-  sync();
- }catch(e){$('gps').textContent='GPS: '+e.message;}
- finally{gpsBusy=false;}
-}
-
-function begin(){
- clearInterval(timer);
- timer=setInterval(gps,30000);
- $('gps').textContent='GPS activo';
- gps();
-}
-function closeCam(){
- camVersion++;
- clearInterval(scanTimer);
- stream?.getTracks().forEach(t=>t.stop());
- stream=null;
- $('video').srcObject=null;
- $('video').hidden=true;
- $('closeCam').hidden=true;
-}
+async function action(fn){if(working)return;working=true;ui();try{await fn();}catch(e){msg('Error: '+e.message);}finally{working=false;ui();}}
+function gpsPos(){return new Promise((res,rej)=>{if(!navigator.geolocation)return rej(Error('GPS no disponible'));navigator.geolocation.getCurrentPosition(p=>res({lat:p.coords.latitude,lon:p.coords.longitude}),e=>rej(Error(e.message)),{enableHighAccuracy:true,timeout:12000,maximumAge:0});});}
+async function gps(){if(!turn||gpsBusy||working)return;const t=turn;gpsBusy=true;try{const pos=await gpsPos();if(turn?.id!==t.id)return;await enqueue('gps',{round:t.id,...pos});$('gps').textContent='GPS registrado: '+new Date().toLocaleTimeString('es-CO');sync();}catch(e){$('gps').textContent='GPS: '+e.message;}finally{gpsBusy=false;}}
+function begin(){clearInterval(timer);timer=setInterval(gps,30000);$('gps').textContent='GPS activo';gps();}
+function closeCam(){camVersion++;clearInterval(scanTimer);stream?.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;$('video').hidden=true;$('closeCam').hidden=true;}
 
 async function show(p){
- if(!p.activo)throw Error('Usuario inactivo');
- await ready();
- profile=p;user={id:p.id};
- $('login').hidden=true;
-
- if(p.rol==='supervisor'){
-  $('super').hidden=false;
-  $('welcome').textContent=p.nombre;
-  await loadSuper();
- }else if(p.rol==='vigilante'&&p.sede_id){
-  const s=await check(sb.from('sedes').select('nombre').eq('id',p.sede_id).single());
-  siteName=s.nombre;
-  $('who').textContent=p.nombre+' · '+siteName;
-  $('guard').hidden=false;
-  const rows=await mine();
-  const last=rows.filter(r=>r.type==='inicio'||r.type==='fin').at(-1);
-  turn=last?.type==='inicio'?last:null;
-  ui();
-  if(turn)begin();
-  sync();
- }else throw Error('Rol o sede no válido');
+ if(!p.activo)throw Error('Usuario inactivo');await ready();profile=p;user={id:p.id};$('login').hidden=true;
+ if(p.rol==='supervisor'){$('super').hidden=false;$('welcome').textContent=p.nombre;await loadSuper();}
+ else if(p.rol==='vigilante'&&p.sede_id){const s=await check(sb.from('sedes').select('nombre').eq('id',p.sede_id).single());siteName=s.nombre;$('who').textContent=p.nombre+' · '+siteName;$('guard').hidden=false;const rows=await mine();const last=rows.filter(r=>r.type==='inicio'||r.type==='fin').at(-1);turn=last?.type==='inicio'?last:null;ui();if(turn)begin();sync();}
+ else throw Error('Rol o sede no válido');
 }
-
 async function logout(){
- if(syncing||turn)return;
- await sb.auth.signOut();
- clearInterval(timer);closeCam();
- user=profile=null;turn=null;
- lastRounds=[];lastRoundsUsers=[];lastRoundsSites=[];
- reportRows=[];reportRounds=[];
- $('super').hidden=$('guard').hidden=true;
- $('login').hidden=false;
- $('pass').value='';
- $('history').replaceChildren();
- $('rlist').replaceChildren();
- $('guards').replaceChildren();
- $('plist').replaceChildren();
- $('reportResults').replaceChildren();
- $('printRounds').disabled=false;
- $('printReport').disabled=true;
- msg('Sesión cerrada.');
+ if(syncing||turn)return;await sb.auth.signOut();clearInterval(timer);closeCam();user=profile=null;turn=null;
+ lastRounds=[];lastRoundsUsers=[];lastRoundsSites=[];reportRows=[];reportRounds=[];
+ $('super').hidden=$('guard').hidden=true;$('login').hidden=false;$('pass').value='';
+ $('history').replaceChildren();$('rlist').replaceChildren();$('guards').replaceChildren();$('plist').replaceChildren();$('reportResults').replaceChildren();
+ $('printRounds').disabled=false;$('printReport').disabled=true;msg('Sesión cerrada.');
 }
-
 $('enter').onclick=()=>action(async()=>{
- const id=$('ident').value.trim(),password=$('pass').value;
- if(!id||!password)throw Error('Completa los datos');
- let p;
- if(id.includes('@')){
-  const d=await check(sb.auth.signInWithPassword({email:id,password}));
-  p=await check(sb.from('usuarios').select('*').eq('id',d.user.id).single());
-  if(p.rol!=='supervisor'){
-   await sb.auth.signOut();
-   throw Error('Acceso reservado al supervisor');
-  }
- }else{
-  const d=await service('login',{codigo:id,password});
-  const {error}=await sb.auth.setSession({
-   access_token:d.session.access_token,
-   refresh_token:d.session.refresh_token
-  });
-  if(error)throw error;
-  p=d.usuario;
- }
- await show(p);
- $('pass').value='';
+ const id=$('ident').value.trim(),password=$('pass').value;if(!id||!password)throw Error('Completa los datos');let p;
+ if(id.includes('@')){const d=await check(sb.auth.signInWithPassword({email:id,password}));p=await check(sb.from('usuarios').select('*').eq('id',d.user.id).single());if(p.rol!=='supervisor'){await sb.auth.signOut();throw Error('Acceso reservado al supervisor');}}
+ else{const d=await service('login',{codigo:id,password});const {error}=await sb.auth.setSession({access_token:d.session.access_token,refresh_token:d.session.refresh_token});if(error)throw error;p=d.usuario;}
+ await show(p);$('pass').value='';
 });
 $('outS').onclick=$('outG').onclick=logout;
-
-// Botón superior: lleva directamente al reporte.
-$('openReport').onclick=()=>{
- $('reportSection').scrollIntoView({behavior:'smooth',block:'start'});
- msg('Reporte general de vigilancia.');
-};
+$('openReport').onclick=()=>{$('reportSection').scrollIntoView({behavior:'smooth',block:'start'});msg('Reporte general de vigilancia.');};
 
 async function loadSuper(){
- sites=await check(sb.from('sedes').select('id,nombre')
-  .eq('activa',true).order('nombre'));
-
- for(const id of ['gs','ps']){
-  $(id).replaceChildren(new Option('Selecciona sede',''));
-  sites.forEach(s=>$(id).add(new Option(s.nombre,s.id)));
- }
-
- const siteFilter=$('reportSite');
- const selectedSite=siteFilter.value;
- siteFilter.replaceChildren(new Option('Todas las sedes',''));
- sites.forEach(s=>siteFilter.add(new Option(s.nombre,s.id)));
- siteFilter.value=selectedSite;
-
- const d=await service('listar_vigilantes');
- const root=$('guards');root.replaceChildren();
- const guardFilter=$('reportGuard');
- const selectedGuard=guardFilter.value;
- guardFilter.replaceChildren(new Option('Todos los vigilantes',''));
-
+ sites=await check(sb.from('sedes').select('id,nombre').eq('activa',true).order('nombre'));
+ for(const id of ['gs','ps']){$(id).replaceChildren(new Option('Selecciona sede',''));sites.forEach(s=>$(id).add(new Option(s.nombre,s.id)));}
+ const siteFilter=$('reportSite'),selectedSite=siteFilter.value;siteFilter.replaceChildren(new Option('Todas las sedes',''));sites.forEach(s=>siteFilter.add(new Option(s.nombre,s.id)));siteFilter.value=selectedSite;
+ const d=await service('listar_vigilantes');const root=$('guards');root.replaceChildren();const guardFilter=$('reportGuard'),selectedGuard=guardFilter.value;guardFilter.replaceChildren(new Option('Todos los vigilantes',''));
  for(const g of d.vigilantes||[]){
-  guardFilter.add(new Option(g.nombre,g.id));
-  const c=el('div');c.className='record';
-  c.append(
-   el('strong',g.nombre+' · '+g.codigo),
-   el('p',(sites.find(s=>s.id===g.sede_id)?.nombre||'Sin sede')+
-   ' · '+(g.activo?'Activo':'Inactivo'))
-  );
-  const b=el('button','Editar');
-  b.onclick=()=>action(async()=>{
-   const nombre=prompt('Nombre',g.nombre);if(nombre===null)return;
-   const codigo=prompt('Código',g.codigo);if(codigo===null)return;
-   const sede_id=prompt('ID de sede (dejar igual si no cambia)',g.sede_id);
-   if(sede_id===null)return;
-   const password=prompt('Nueva contraseña (vacío para conservar)','');
-   if(password===null)return;
-   await service('actualizar_vigilante',{id:g.id,nombre,codigo,sede_id,password});
-   await loadSuper();msg('Actualizado');
-  });
-  const t=el('button',g.activo?'Desactivar':'Activar');
-  t.onclick=()=>action(async()=>{
-   if(confirm('¿Cambiar estado?')){
-    await service('cambiar_estado',{id:g.id,activo:!g.activo});
-    await loadSuper();
-   }
-  });
-  c.append(b,t);root.append(c);
+  guardFilter.add(new Option(g.nombre,g.id));const c=el('div');c.className='record';c.append(el('strong',g.nombre+' · '+g.codigo),el('p',(sites.find(s=>s.id===g.sede_id)?.nombre||'Sin sede')+' · '+(g.activo?'Activo':'Inactivo')));
+  const b=el('button','Editar');b.onclick=()=>action(async()=>{const nombre=prompt('Nombre',g.nombre);if(nombre===null)return;const codigo=prompt('Código',g.codigo);if(codigo===null)return;const sede_id=prompt('ID de sede (dejar igual si no cambia)',g.sede_id);if(sede_id===null)return;const password=prompt('Nueva contraseña (vacío para conservar)','');if(password===null)return;await service('actualizar_vigilante',{id:g.id,nombre,codigo,sede_id,password});await loadSuper();msg('Actualizado');});
+  const t=el('button',g.activo?'Desactivar':'Activar');t.onclick=()=>action(async()=>{if(confirm('¿Cambiar estado?')){await service('cambiar_estado',{id:g.id,activo:!g.activo});await loadSuper();}});c.append(b,t);root.append(c);
  }
  guardFilter.value=selectedGuard;
 }
 $('reload').onclick=()=>action(loadSuper);
-
 $('create').onclick=()=>action(async()=>{
- const nombre=$('gn').value.trim();
- const codigo=$('gc').value.trim();
- const password=$('gp').value;
- const sede_id=$('gs').value;
- if(!nombre||!codigo||password.length<8||!sede_id)
-  throw Error('Completa los datos y usa 8 caracteres o más');
- await service('crear_vigilante',{nombre,codigo,password,sede_id});
- ['gn','gc','gp'].forEach(id=>$(id).value='');
- await loadSuper();msg('Vigilante creado');
+ const nombre=$('gn').value.trim(),codigo=$('gc').value.trim(),password=$('gp').value,sede_id=$('gs').value;
+ if(!nombre||!codigo||password.length<8||!sede_id)throw Error('Completa los datos y usa 8 caracteres o más');
+ await service('crear_vigilante',{nombre,codigo,password,sede_id});['gn','gc','gp'].forEach(id=>$(id).value='');await loadSuper();msg('Vigilante creado');
+});
+$('add').onclick=()=>action(async()=>{
+ const sede_id=$('ps').value,nombre=$('pn').value.trim(),codigo=$('pc').value.trim().toUpperCase();
+ if(!sede_id||!nombre||!/^[-A-Z0-9_]{1,17}$/.test(codigo))throw Error('Completa sede, nombre y código válido');
+ await check(sb.from('puntos_qr').insert({sede_id,nombre,codigo,activo:true}));msg('Punto creado');$('pn').value=$('pc').value='';
 });
 
-$('add').onclick=()=>action(async()=>{
- const sede_id=$('ps').value;
- const nombre=$('pn').value.trim();
- const codigo=$('pc').value.trim().toUpperCase();
- if(!sede_id||!nombre||!/^[-A-Z0-9_]{1,17}$/.test(codigo))
-  throw Error('Completa sede, nombre y código válido');
- await check(sb.from('puntos_qr').insert({sede_id,nombre,codigo,activo:true}));
- msg('Punto creado');
- $('pn').value=$('pc').value='';
+// Convierte filas de Excel/CSV en pares {nombre,codigo}. Acepta encabezados o dos columnas sin encabezado.
+function parseBulkRows(rows){
+ if(!rows.length)throw Error('El archivo está vacío.');
+ const norm=v=>String(v??'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+ const header=rows[0].map(norm);
+ const nameKeys=['nombre','nombre del punto','punto','name'];
+ const codeKeys=['codigo','codigo qr','code','qr'];
+ let ni=header.findIndex(x=>nameKeys.includes(x));
+ let ci=header.findIndex(x=>codeKeys.includes(x));
+ let start=0;
+ if(ni>=0&&ci>=0)start=1;else{ni=0;ci=1;}
+ const result=[],seen=new Set(),issues=[];
+ for(let i=start;i<rows.length;i++){
+  const row=rows[i]||[];
+  const nombre=String(row[ni]??'').trim();
+  let raw=row[ci];
+  // Si Excel interpretó un código como número, se convierte a texto.
+  const codigo=String(raw??'').trim().toUpperCase();
+  if(!nombre&&!codigo)continue;
+  if(!nombre||!codigo){issues.push('Fila '+(i+1)+': falta nombre o código.');continue;}
+  if(!/^[-A-Z0-9_]{1,17}$/.test(codigo)){issues.push('Fila '+(i+1)+': código inválido ('+codigo+').');continue;}
+  if(seen.has(codigo)){issues.push('Fila '+(i+1)+': código repetido en el archivo ('+codigo+').');continue;}
+  seen.add(codigo);result.push({nombre,codigo});
+ }
+ if(!result.length)throw Error('No hay filas válidas. Revisa las columnas Nombre y Codigo. '+issues.slice(0,5).join(' '));
+ return {items:result,issues};
+}
+function makeQrLabel(point){
+ const q=qrcode(0,'M');q.addData(point.codigo);q.make();
+ const card=el('div');card.className='qr-label';
+ card.append(el('h3',point.nombre),el('p','Código: '+point.codigo));
+ const im=el('img');im.src=q.createDataURL(8,32);im.alt='Código QR '+point.codigo;card.append(im);
+ card.append(el('small','Ronda Control'));return card;
+}
+$('bulkCreatePrint').onclick=()=>action(async()=>{
+ const sede_id=$('ps').value,file=$('bulkFile').files[0],status=$('bulkStatus');
+ status.textContent='';
+ if(!sede_id)throw Error('Primero selecciona la sede en Puntos QR.');
+ if(!file)throw Error('Selecciona un archivo Excel o CSV.');
+ if(!window.XLSX)throw Error('No se pudo cargar el lector de Excel. Revisa la conexión a internet y recarga la página.');
+ status.textContent='Leyendo archivo...';
+ const buffer=await file.arrayBuffer();
+ const workbook=XLSX.read(buffer,{type:'array',raw:true});
+ if(!workbook.SheetNames.length)throw Error('El archivo no contiene hojas.');
+ const sheet=workbook.Sheets[workbook.SheetNames[0]];
+ const rows=XLSX.utils.sheet_to_json(sheet,{header:1,defval:'',raw:false});
+ const parsed=parseBulkRows(rows);
+ const items=parsed.items;
+ status.textContent='Revisando códigos existentes en la sede...';
+ const existing=await check(sb.from('puntos_qr').select('codigo').eq('sede_id',sede_id));
+ const existingSet=new Set((existing||[]).map(p=>String(p.codigo).trim().toUpperCase()));
+ const fresh=items.filter(p=>!existingSet.has(p.codigo));
+ const skipped=items.length-fresh.length;
+ if(!fresh.length)throw Error('Todos los códigos del archivo ya existen en esta sede. No se creó ningún punto.');
+ let created=0;
+ for(let i=0;i<fresh.length;i+=50){
+  const batch=fresh.slice(i,i+50).map(p=>({sede_id,nombre:p.nombre,codigo:p.codigo,activo:true}));
+  await check(sb.from('puntos_qr').insert(batch));
+  created+=batch.length;
+ }
+ // Se imprimen los puntos nuevos. Los que ya existían se omiten para evitar etiquetas duplicadas.
+ const site=sites.find(s=>s.id===sede_id);
+ const print=$('print');print.replaceChildren(
+  el('h1','RONDA CONTROL'),
+  el('h2','ETIQUETAS DE PUNTOS QR'),
+  el('p','Sede: '+(site?.nombre||'')),
+  el('p','Fecha: '+new Date().toLocaleString('es-CO')),
+  el('p','Puntos creados e impresos: '+created)
+ );
+ const labels=el('div');labels.className='qr-labels';
+ fresh.forEach(p=>labels.append(makeQrLabel(p)));
+ print.append(labels);print.hidden=false;
+ status.textContent='Proceso terminado. Creados: '+created+'. Omitidos porque ya existían: '+skipped+'. Filas válidas: '+items.length+'.';
+ if(parsed.issues.length)status.textContent+='\nFilas omitidas por errores: '+parsed.issues.length+'. '+parsed.issues.slice(0,8).join(' ');
+ msg('Puntos QR creados: '+created+'. Se abrirá la impresión.');
+ // Espera a que el navegador cargue los QR antes de abrir el diálogo.
+ await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+ window.print();
 });
 
 $('points').onclick=()=>action(async()=>{
  if(!$('ps').value)throw Error('Selecciona una sede');
- const rows=await check(sb.from('puntos_qr').select('*')
-  .eq('sede_id',$('ps').value).eq('activo',true));
+ const rows=await check(sb.from('puntos_qr').select('*').eq('sede_id',$('ps').value).eq('activo',true));
  const root=$('plist');root.replaceChildren();
  for(const p of rows){
-  const c=el('div');c.className='record';
-  c.append(el('strong',p.codigo+' · '+p.nombre));
-  const b=el('button','Imprimir QR');
-  b.onclick=()=>{
-   try{
-    const q=qrcode(0,'M');q.addData(p.codigo);q.make();
-    const a=$('print');
-    a.replaceChildren(el('h2',p.nombre),el('p',p.codigo));
-    const im=el('img');im.src=q.createDataURL(8,32);
-    a.append(im);a.hidden=false;window.print();
-   }catch(e){msg(e.message);}
-  };
+  const c=el('div');c.className='record';c.append(el('strong',p.codigo+' · '+p.nombre));
+  const b=el('button','Imprimir QR');b.onclick=()=>{try{const a=$('print');a.replaceChildren(makeQrLabel(p));a.hidden=false;window.print();}catch(e){msg(e.message);}};
   c.append(b);root.append(c);
  }
  if(!rows.length)root.append(el('p','No hay puntos.'));
 });
 
 async function loadRounds(){
- const rows=await check(sb.from('rondas')
-  .select('id,inicio,fin,sede_id,vigilante_id')
-  .order('inicio',{ascending:false}).limit(100));
-
- const root=$('rlist');root.replaceChildren();
- lastRounds=[];lastRoundsUsers=[];lastRoundsSites=[];
- if(!rows.length){
-  root.append(el('p','Sin rondas.'));
-  msg('No hay turnos registrados.');return;
- }
- const userIds=[...new Set(rows.map(r=>r.vigilante_id).filter(Boolean))];
- const siteIds=[...new Set(rows.map(r=>r.sede_id).filter(Boolean))];
-
- if(userIds.length)lastRoundsUsers=await check(sb.from('usuarios')
-  .select('id,nombre').in('id',userIds));
- if(siteIds.length)lastRoundsSites=await check(sb.from('sedes')
-  .select('id,nombre').in('id',siteIds));
-
+ const rows=await check(sb.from('rondas').select('id,inicio,fin,sede_id,vigilante_id').order('inicio',{ascending:false}).limit(100));
+ const root=$('rlist');root.replaceChildren();lastRounds=[];lastRoundsUsers=[];lastRoundsSites=[];
+ if(!rows.length){root.append(el('p','Sin rondas.'));msg('No hay turnos registrados.');return;}
+ const userIds=[...new Set(rows.map(r=>r.vigilante_id).filter(Boolean))],siteIds=[...new Set(rows.map(r=>r.sede_id).filter(Boolean))];
+ if(userIds.length)lastRoundsUsers=await check(sb.from('usuarios').select('id,nombre').in('id',userIds));
+ if(siteIds.length)lastRoundsSites=await check(sb.from('sedes').select('id,nombre').in('id',siteIds));
  lastRounds=rows;
- for(const r of rows){
-  const nombre=lastRoundsUsers.find(u=>u.id===r.vigilante_id)?.nombre||'Vigilante';
-  const sede=lastRoundsSites.find(s=>s.id===r.sede_id)?.nombre||'Sede';
-  const c=el('div');c.className='record';
-  c.append(
-   el('strong',nombre),el('p',sede),
-   el('p','Inicio: '+new Date(r.inicio).toLocaleString('es-CO')),
-   el('p','Finalización: '+(r.fin?new Date(r.fin).toLocaleString('es-CO'):'Turno todavía en curso')),
-   el('p','Estado: '+(r.fin?'FINALIZADO':'EN CURSO'))
-  );
-  root.append(c);
- }
+ for(const r of rows){const nombre=lastRoundsUsers.find(u=>u.id===r.vigilante_id)?.nombre||'Vigilante',sede=lastRoundsSites.find(s=>s.id===r.sede_id)?.nombre||'Sede';const c=el('div');c.className='record';c.append(el('strong',nombre),el('p',sede),el('p','Inicio: '+new Date(r.inicio).toLocaleString('es-CO')),el('p','Finalización: '+(r.fin?new Date(r.fin).toLocaleString('es-CO'):'Turno todavía en curso')),el('p','Estado: '+(r.fin?'FINALIZADO':'EN CURSO')));root.append(c);}
  msg('Historial actualizado. Turnos encontrados: '+rows.length);
 }
 $('rounds').onclick=()=>action(loadRounds);
-
 $('printRounds').onclick=()=>action(async()=>{
- if(!lastRounds.length)await loadRounds();
- if(!lastRounds.length){msg('No hay turnos para imprimir.');return;}
- const a=$('print');
- a.replaceChildren(
-  el('h1','RONDA CONTROL'),el('h2','HISTORIAL DE TURNOS'),
-  el('p','Fecha de impresión: '+new Date().toLocaleString('es-CO')),
-  el('p','Total de turnos: '+lastRounds.length),el('hr')
- );
- for(const r of lastRounds){
-  const nombre=lastRoundsUsers.find(u=>u.id===r.vigilante_id)?.nombre||'Vigilante';
-  const sede=lastRoundsSites.find(s=>s.id===r.sede_id)?.nombre||'Sede';
-  const c=el('div');c.className='print-card';
-  c.append(
-   el('strong',nombre),el('p','Sede: '+sede),
-   el('p','Inicio: '+new Date(r.inicio).toLocaleString('es-CO')),
-   el('p','Finalización: '+(r.fin?new Date(r.fin).toLocaleString('es-CO'):'Turno todavía en curso')),
-   el('p','Estado: '+(r.fin?'FINALIZADO':'EN CURSO'))
-  );
-  a.append(c);
- }
+ if(!lastRounds.length)await loadRounds();if(!lastRounds.length){msg('No hay turnos para imprimir.');return;}
+ const a=$('print');a.replaceChildren(el('h1','RONDA CONTROL'),el('h2','HISTORIAL DE TURNOS'),el('p','Fecha de impresión: '+new Date().toLocaleString('es-CO')),el('p','Total de turnos: '+lastRounds.length),el('hr'));
+ for(const r of lastRounds){const nombre=lastRoundsUsers.find(u=>u.id===r.vigilante_id)?.nombre||'Vigilante',sede=lastRoundsSites.find(s=>s.id===r.sede_id)?.nombre||'Sede';const c=el('div');c.className='print-card';c.append(el('strong',nombre),el('p','Sede: '+sede),el('p','Inicio: '+new Date(r.inicio).toLocaleString('es-CO')),el('p','Finalización: '+(r.fin?new Date(r.fin).toLocaleString('es-CO'):'Turno todavía en curso')),el('p','Estado: '+(r.fin?'FINALIZADO':'EN CURSO')));a.append(c);}
  a.hidden=false;window.print();
 });
 
-// REPORTE GENERAL DE VIGILANCIA
-function dateForQuery(value,end=false){
- if(!value)return null;
- return end?new Date(value+'T23:59:59.999').toISOString():
-  new Date(value+'T00:00:00.000').toISOString();
-}
-
-async function createPhotoUrl(path){
- if(!path)return null;
- const {data,error}=await sb.storage.from('evidencias-rondas')
-  .createSignedUrl(path,3600);
- if(error){
-  console.warn('No se pudo abrir fotografía:',error.message);
-  return null;
- }
- return data?.signedUrl||null;
-}
+function dateForQuery(value,end=false){if(!value)return null;return end?new Date(value+'T23:59:59.999').toISOString():new Date(value+'T00:00:00.000').toISOString();}
+async function createPhotoUrl(path){if(!path)return null;const {data,error}=await sb.storage.from('evidencias-rondas').createSignedUrl(path,3600);if(error){console.warn('No se pudo abrir fotografía:',error.message);return null;}return data?.signedUrl||null;}
 
 $('runReport').onclick=()=>action(async()=>{
- const from=$('reportFrom').value;
- const to=$('reportTo').value;
- const siteId=$('reportSite').value;
- const guardId=$('reportGuard').value;
-
+ const from=$('reportFrom').value,to=$('reportTo').value,siteId=$('reportSite').value,guardId=$('reportGuard').value;
  if(from&&to&&from>to)throw Error('La fecha inicial no puede ser posterior a la fecha final.');
-
- $('printReport').disabled=true;
- $('reportResults').replaceChildren(el('p','Consultando registros...'));
+ $('printReport').disabled=true;$('reportResults').replaceChildren(el('p','Consultando registros...'));
  reportRows=[];reportRounds=[];reportUsers=[];reportSites=[];reportPoints=[];
-
- let query=sb.from('registros')
-  .select('id,ronda_id,punto_id,tipo,fecha,detalle,foto_ruta,latitud,longitud')
-  .order('fecha',{ascending:false})
-  .limit(1000);
-
- const start=dateForQuery(from);
- const end=dateForQuery(to,true);
- if(start)query=query.gte('fecha',start);
- if(end)query=query.lte('fecha',end);
-
+ let query=sb.from('registros').select('id,ronda_id,punto_id,tipo,fecha,detalle,foto_ruta,latitud,longitud').order('fecha',{ascending:false}).limit(1000);
+ const start=dateForQuery(from),end=dateForQuery(to,true);if(start)query=query.gte('fecha',start);if(end)query=query.lte('fecha',end);
  const records=await check(query);
- if(!records.length){
-  $('reportResults').replaceChildren(el('p','No se encontraron registros en esas fechas.'));
-  msg('Reporte consultado: no hay registros.');
-  return;
- }
-
- const roundIds=[...new Set(records.map(r=>r.ronda_id).filter(Boolean))];
- if(!roundIds.length){
-  $('reportResults').replaceChildren(el('p','Los registros no tienen rondas asociadas.'));
-  return;
- }
-
- reportRounds=await check(sb.from('rondas')
-  .select('id,inicio,fin,sede_id,vigilante_id')
-  .in('id',roundIds));
-
- const filteredRounds=reportRounds.filter(r=>
-  (!siteId||r.sede_id===siteId)&&
-  (!guardId||r.vigilante_id===guardId)
- );
- const allowed=new Set(filteredRounds.map(r=>r.id));
- reportRows=records.filter(r=>allowed.has(r.ronda_id));
-
- if(!reportRows.length){
-  $('reportResults').replaceChildren(el('p','No hay registros que coincidan con los filtros.'));
-  msg('No se encontraron coincidencias.');
-  return;
- }
-
- const userIds=[...new Set(filteredRounds.map(r=>r.vigilante_id).filter(Boolean))];
- const siteIds=[...new Set(filteredRounds.map(r=>r.sede_id).filter(Boolean))];
- const pointIds=[...new Set(reportRows.map(r=>r.punto_id).filter(Boolean))];
-
- if(userIds.length)reportUsers=await check(sb.from('usuarios')
-  .select('id,nombre').in('id',userIds));
- if(siteIds.length)reportSites=await check(sb.from('sedes')
-  .select('id,nombre').in('id',siteIds));
- if(pointIds.length)reportPoints=await check(sb.from('puntos_qr')
-  .select('id,nombre,codigo').in('id',pointIds));
-
+ if(!records.length){$('reportResults').replaceChildren(el('p','No se encontraron registros en esas fechas.'));msg('Reporte consultado: no hay registros.');return;}
+ const roundIds=[...new Set(records.map(r=>r.ronda_id).filter(Boolean))];if(!roundIds.length){$('reportResults').replaceChildren(el('p','Los registros no tienen rondas asociadas.'));return;}
+ reportRounds=await check(sb.from('rondas').select('id,inicio,fin,sede_id,vigilante_id').in('id',roundIds));
+ const filteredRounds=reportRounds.filter(r=>(!siteId||r.sede_id===siteId)&&(!guardId||r.vigilante_id===guardId));
+ const allowed=new Set(filteredRounds.map(r=>r.id));reportRows=records.filter(r=>allowed.has(r.ronda_id));
+ if(!reportRows.length){$('reportResults').replaceChildren(el('p','No hay registros que coincidan con los filtros.'));msg('No se encontraron coincidencias.');return;}
+ const userIds=[...new Set(filteredRounds.map(r=>r.vigilante_id).filter(Boolean))],siteIds=[...new Set(filteredRounds.map(r=>r.sede_id).filter(Boolean))],pointIds=[...new Set(reportRows.map(r=>r.punto_id).filter(Boolean))];
+ if(userIds.length)reportUsers=await check(sb.from('usuarios').select('id,nombre').in('id',userIds));
+ if(siteIds.length)reportSites=await check(sb.from('sedes').select('id,nombre').in('id',siteIds));
+ if(pointIds.length)reportPoints=await check(sb.from('puntos_qr').select('id,nombre,codigo').in('id',pointIds));
  const root=$('reportResults');root.replaceChildren();
  for(const r of reportRows){
-  const round=filteredRounds.find(x=>x.id===r.ronda_id);
-  const nombre=reportUsers.find(x=>x.id===round?.vigilante_id)?.nombre||'Vigilante';
-  const sede=reportSites.find(x=>x.id===round?.sede_id)?.nombre||'Sede';
-  const point=reportPoints.find(x=>x.id===r.punto_id);
-  const card=el('div');card.className='record';
-  card.append(
-   el('strong',nombre),
-   el('p','Sede: '+sede),
-   el('p','Fecha y hora: '+new Date(r.fecha).toLocaleString('es-CO')),
-   el('p','Tipo: '+(r.tipo||'Registro')),
-   el('p','Detalle: '+(r.detalle||'Sin detalle')),
-   el('p','Punto QR: '+(point?(point.codigo+' · '+point.nombre):'No aplica')),
-   el('p','GPS: '+(r.latitud!=null&&r.longitud!=null?
-    r.latitud+', '+r.longitud:'No disponible'))
-  );
-
-  if(r.foto_ruta){
-   const imageUrl=await createPhotoUrl(r.foto_ruta);
-   if(imageUrl){
-    const im=el('img');
-    im.src=imageUrl;im.alt='Fotografía de evidencia';
-    im.className='report-photo';
-    card.append(im);
-   }else{
-    card.append(el('p','Fotografía registrada; no se pudo cargar.'));
-   }
-  }
+  const round=filteredRounds.find(x=>x.id===r.ronda_id),nombre=reportUsers.find(x=>x.id===round?.vigilante_id)?.nombre||'Vigilante',sede=reportSites.find(x=>x.id===round?.sede_id)?.nombre||'Sede',point=reportPoints.find(x=>x.id===r.punto_id);
+  const card=el('div');card.className='record';card.append(el('strong',nombre),el('p','Sede: '+sede),el('p','Fecha y hora: '+new Date(r.fecha).toLocaleString('es-CO')),el('p','Tipo: '+(r.tipo||'Registro')),el('p','Detalle: '+(r.detalle||'Sin detalle')),el('p','Punto QR: '+(point?(point.codigo+' · '+point.nombre):'No aplica')),el('p','GPS: '+(r.latitud!=null&&r.longitud!=null?r.latitud+', '+r.longitud:'No disponible')));
+  if(r.foto_ruta){const imageUrl=await createPhotoUrl(r.foto_ruta);if(imageUrl){const im=el('img');im.src=imageUrl;im.alt='Fotografía de evidencia';im.className='report-photo';card.append(im);}else card.append(el('p','Fotografía registrada; no se pudo cargar.'));}
   root.append(card);
  }
-
- $('printReport').disabled=false;
- msg('Reporte generado. Registros encontrados: '+reportRows.length);
+ $('printReport').disabled=false;msg('Reporte generado. Registros encontrados: '+reportRows.length);
 });
-
 $('printReport').onclick=()=>{
  if(!reportRows.length){msg('Primero consulta el reporte.');return;}
- const a=$('print');a.replaceChildren();
- a.append(
-  el('h1','RONDA CONTROL'),
-  el('h2','REPORTE GENERAL DE VIGILANCIA'),
-  el('p','Fecha de impresión: '+new Date().toLocaleString('es-CO')),
-  el('p','Desde: '+($('reportFrom').value||'Sin límite')),
-  el('p','Hasta: '+($('reportTo').value||'Sin límite')),
-  el('p','Sede: '+($('reportSite').selectedOptions[0]?.textContent||'Todas')),
-  el('p','Vigilante: '+($('reportGuard').selectedOptions[0]?.textContent||'Todos')),
-  el('p','Total de registros: '+reportRows.length),
-  el('hr')
- );
-
- for(const r of reportRows){
-  const round=reportRounds.find(x=>x.id===r.ronda_id);
-  const nombre=reportUsers.find(x=>x.id===round?.vigilante_id)?.nombre||'Vigilante';
-  const sede=reportSites.find(x=>x.id===round?.sede_id)?.nombre||'Sede';
-  const point=reportPoints.find(x=>x.id===r.punto_id);
-  const c=el('div');c.className='print-card';
-  c.append(
-   el('strong',nombre),
-   el('p','Sede: '+sede),
-   el('p','Fecha y hora: '+new Date(r.fecha).toLocaleString('es-CO')),
-   el('p','Tipo: '+(r.tipo||'Registro')),
-   el('p','Detalle: '+(r.detalle||'Sin detalle')),
-   el('p','Punto QR: '+(point?(point.codigo+' · '+point.nombre):'No aplica')),
-   el('p','GPS: '+(r.latitud!=null&&r.longitud!=null?r.latitud+', '+r.longitud:'No disponible'))
-  );
-
-  if(r.foto_ruta){
-   const sourceCard=[...$('reportResults').children].find(card=>
-    card.textContent.includes(new Date(r.fecha).toLocaleString('es-CO'))&&
-    card.textContent.includes(nombre)
-   );
-   const originalImage=sourceCard?.querySelector('img');
-   if(originalImage){
-    const im=el('img');im.src=originalImage.src;
-    im.alt='Fotografía de evidencia';
-    c.append(im);
-   }else{
-    c.append(el('p','Fotografía registrada; no disponible para impresión.'));
-   }
-  }
+ const a=$('print');a.replaceChildren(el('h1','RONDA CONTROL'),el('h2','REPORTE GENERAL DE VIGILANCIA'),el('p','Fecha de impresión: '+new Date().toLocaleString('es-CO')),el('p','Desde: '+($('reportFrom').value||'Sin límite')),el('p','Hasta: '+($('reportTo').value||'Sin límite')),el('p','Sede: '+($('reportSite').selectedOptions[0]?.textContent||'Todas')),el('p','Vigilante: '+($('reportGuard').selectedOptions[0]?.textContent||'Todos')),el('p','Total de registros: '+reportRows.length),el('hr'));
+ for(const r of reportRows){const round=reportRounds.find(x=>x.id===r.ronda_id),nombre=reportUsers.find(x=>x.id===round?.vigilante_id)?.nombre||'Vigilante',sede=reportSites.find(x=>x.id===round?.sede_id)?.nombre||'Sede',point=reportPoints.find(x=>x.id===r.punto_id);const c=el('div');c.className='print-card';c.append(el('strong',nombre),el('p','Sede: '+sede),el('p','Fecha y hora: '+new Date(r.fecha).toLocaleString('es-CO')),el('p','Tipo: '+(r.tipo||'Registro')),el('p','Detalle: '+(r.detalle||'Sin detalle')),el('p','Punto QR: '+(point?(point.codigo+' · '+point.nombre):'No aplica')),el('p','GPS: '+(r.latitud!=null&&r.longitud!=null?r.latitud+', '+r.longitud:'No disponible')));
+  if(r.foto_ruta){const sourceCard=[...$('reportResults').children].find(card=>card.textContent.includes(new Date(r.fecha).toLocaleString('es-CO'))&&card.textContent.includes(nombre));const originalImage=sourceCard?.querySelector('img');if(originalImage){const im=el('img');im.src=originalImage.src;im.alt='Fotografía de evidencia';c.append(im);}else c.append(el('p','Fotografía registrada; no disponible para impresión.'));}
   a.append(c);
  }
- a.hidden=false;
- window.print();
+ a.hidden=false;window.print();
 };
+window.addEventListener('afterprint',()=>{$('print').hidden=true;$('print').replaceChildren();});
 
-window.addEventListener('afterprint',()=>{
- $('print').hidden=true;
- $('print').replaceChildren();
-});
-
-$('start').onclick=()=>action(async()=>{
- if(turn)return;
- turn=await enqueue('inicio');
- begin();
- await sync();
-});
-
-$('stop').onclick=()=>action(async()=>{
- if(!turn||!confirm('¿Finalizar turno?'))return;
- await enqueue('fin',{round:turn.id});
- turn=null;
- clearInterval(timer);closeCam();
- $('gps').textContent='GPS inactivo';
- await sync();
-});
-
-$('save').onclick=()=>action(async()=>{
- const point=$('point').value.trim().toUpperCase();
- const photo=$('photo').files[0];
- if(!turn||!point||!photo||!photo.type.startsWith('image/'))
-  throw Error('Código y foto obligatorios');
- const pos=await gpsPos();
- await enqueue('punto',{
-  round:turn.id,point,photo,note:$('note').value,...pos
- });
- $('point').value=$('note').value=$('photo').value='';
- await sync();
-});
-
-$('nov').onclick=()=>action(async()=>{
- const detail=$('detail').value.trim();
- if(!turn||!detail)throw Error('Describe la novedad');
- let pos={};
- try{pos=await gpsPos();}catch(e){}
- await enqueue('novedad',{
-  round:turn.id,kind:$('kind').value,detail,
-  photo:$('novPhoto').files[0]||null,...pos
- });
- $('detail').value=$('novPhoto').value='';
- await sync();
-});
-
-$('sync').onclick=sync;
-$('closeCam').onclick=closeCam;
-
+$('start').onclick=()=>action(async()=>{if(turn)return;turn=await enqueue('inicio');begin();await sync();});
+$('stop').onclick=()=>action(async()=>{if(!turn||!confirm('¿Finalizar turno?'))return;await enqueue('fin',{round:turn.id});turn=null;clearInterval(timer);closeCam();$('gps').textContent='GPS inactivo';await sync();});
+$('save').onclick=()=>action(async()=>{const point=$('point').value.trim().toUpperCase(),photo=$('photo').files[0];if(!turn||!point||!photo||!photo.type.startsWith('image/'))throw Error('Código y foto obligatorios');const pos=await gpsPos();await enqueue('punto',{round:turn.id,point,photo,note:$('note').value,...pos});$('point').value=$('note').value=$('photo').value='';await sync();});
+$('nov').onclick=()=>action(async()=>{const detail=$('detail').value.trim();if(!turn||!detail)throw Error('Describe la novedad');let pos={};try{pos=await gpsPos();}catch(e){}await enqueue('novedad',{round:turn.id,kind:$('kind').value,detail,photo:$('novPhoto').files[0]||null,...pos});$('detail').value=$('novPhoto').value='';await sync();});
+$('sync').onclick=sync;$('closeCam').onclick=closeCam;
 $('scan').onclick=async()=>{
  closeCam();const v=camVersion;
  try{
-  if(!('BarcodeDetector'in window))
-   throw Error('Escribe el código manualmente: este navegador no lee QR');
-  const detector=new BarcodeDetector({formats:['qr_code']});
-  const s=await navigator.mediaDevices.getUserMedia({
-   video:{facingMode:'environment'}
-  });
-  if(v!==camVersion||!turn){
-   s.getTracks().forEach(t=>t.stop());return;
-  }
-  stream=s;
-  $('video').srcObject=s;
-  $('video').hidden=$('closeCam').hidden=false;
-  await $('video').play();
-  let busy=false;
-  scanTimer=setInterval(async()=>{
-   if(busy)return;busy=true;
-   try{
-    const codes=await detector.detect($('video'));
-    if(codes.length){
-     $('point').value=codes[0].rawValue;
-     closeCam();msg('QR leído.');
-    }
-   }catch(e){closeCam();msg(e.message);}
-   finally{busy=false;}
-  },500);
+  if(!('BarcodeDetector'in window))throw Error('Escribe el código manualmente: este navegador no lee QR');
+  const detector=new BarcodeDetector({formats:['qr_code']});const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+  if(v!==camVersion||!turn){s.getTracks().forEach(t=>t.stop());return;}
+  stream=s;$('video').srcObject=s;$('video').hidden=$('closeCam').hidden=false;await $('video').play();let busy=false;
+  scanTimer=setInterval(async()=>{if(busy)return;busy=true;try{const codes=await detector.detect($('video'));if(codes.length){$('point').value=codes[0].rawValue;closeCam();msg('QR leído.');}}catch(e){closeCam();msg(e.message);}finally{busy=false;}},500);
  }catch(e){closeCam();msg(e.message);}
 };
-
 $('hist').onclick=()=>action(async()=>{
- const rows=await mine(),root=$('history');
- root.replaceChildren();
- for(const r of rows.reverse()){
-  const c=el('div');c.className='record';
-  c.append(
-   el('strong',r.type+' · '+(r.synced?'Sincronizado':'Pendiente')),
-   el('p',new Date(r.time).toLocaleString('es-CO')),
-   el('p',[r.point,r.note,r.kind,r.detail].filter(Boolean).join(' · '))
-  );
-  if(r.photo){
-   const im=el('img');im.src=URL.createObjectURL(r.photo);
-   im.onload=()=>URL.revokeObjectURL(im.src);
-   c.append(im);
-  }
-  root.append(c);
- }
+ const rows=await mine(),root=$('history');root.replaceChildren();
+ for(const r of rows.reverse()){const c=el('div');c.className='record';c.append(el('strong',r.type+' · '+(r.synced?'Sincronizado':'Pendiente')),el('p',new Date(r.time).toLocaleString('es-CO')),el('p',[r.point,r.note,r.kind,r.detail].filter(Boolean).join(' · ')));if(r.photo){const im=el('img');im.src=URL.createObjectURL(r.photo);im.onload=()=>URL.revokeObjectURL(im.src);c.append(im);}root.append(c);}
 });
-
-window.addEventListener('online',sync);
-setInterval(sync,60000);
-document.addEventListener('visibilitychange',()=>{
- if(document.hidden)closeCam();
- else gps();
-});
+window.addEventListener('online',sync);setInterval(sync,60000);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)closeCam();else gps();});
 window.addEventListener('pagehide',closeCam);
-
-(async()=>{
- try{
-  const {data:{session}}=await sb.auth.getSession();
-  if(!session)return;
-  const p=await check(sb.from('usuarios')
-   .select('*').eq('id',session.user.id).single());
-  await show(p);
- }catch(e){msg(e.message);}
-})();
+(async()=>{try{const {data:{session}}=await sb.auth.getSession();if(!session)return;const p=await check(sb.from('usuarios').select('*').eq('id',session.user.id).single());await show(p);}catch(e){msg(e.message);}})();
 </script>
 </body>
 </html>
