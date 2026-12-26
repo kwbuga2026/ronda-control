@@ -122,7 +122,7 @@ label{display:block;margin-top:8px}
   <hr>
   <h3>Historial de turnos</h3>
   <button id="rounds">Consultar rondas</button>
-  <button id="printRounds">Imprimir historial de turnos</button>
+  <button id="printRounds" disabled>Imprimir historial de turnos</button>
   <div id="rlist"></div>
 
   <button id="outS" class="danger">Cerrar sesión</button>
@@ -191,7 +191,11 @@ const sb=window.supabase.createClient(url,key);
 let user=null,profile=null,siteName='',db=null,turn=null;
 let sites=[],timer=null,stream=null,scanTimer=null,camVersion=0;
 let working=false,syncing=false,gpsBusy=false;
+
+// Datos consultados del historial para poder imprimirlos.
 let lastRounds=[];
+let lastRoundsUsers=[];
+let lastRoundsSites=[];
 
 const el=(tag,s)=>{
   const e=document.createElement(tag);
@@ -543,6 +547,9 @@ async function logout(){
   user=profile=null;
   turn=null;
   lastRounds=[];
+  lastRoundsUsers=[];
+  lastRoundsSites=[];
+  $('printRounds').disabled=true;
 
   $('guard').hidden=$('super').hidden=true;
   $('login').hidden=false;
@@ -755,8 +762,13 @@ $('points').onclick=()=>action(async()=>{
   if(!rows.length)root.append(el('p','No hay puntos.'));
 });
 
-// CONSULTAR HISTORIAL DE TURNOS
+// CONSULTAR RONDAS Y CARGAR TODOS LOS NOMBRES
 $('rounds').onclick=()=>action(async()=>{
+  $('printRounds').disabled=true;
+  lastRounds=[];
+  lastRoundsUsers=[];
+  lastRoundsSites=[];
+
   const rows=await check(
     sb.from('rondas')
       .select('id,inicio,fin,sede_id,vigilante_id')
@@ -766,7 +778,6 @@ $('rounds').onclick=()=>action(async()=>{
 
   const root=$('rlist');
   root.replaceChildren();
-  lastRounds=rows;
 
   if(!rows.length){
     root.append(el('p','Sin rondas.'));
@@ -777,10 +788,8 @@ $('rounds').onclick=()=>action(async()=>{
   const userIds=[...new Set(rows.map(r=>r.vigilante_id).filter(Boolean))];
   const siteIds=[...new Set(rows.map(r=>r.sede_id).filter(Boolean))];
 
-  let users=[],sitesData=[];
-
   if(userIds.length){
-    users=await check(
+    lastRoundsUsers=await check(
       sb.from('usuarios')
         .select('id,nombre')
         .in('id',userIds)
@@ -788,16 +797,18 @@ $('rounds').onclick=()=>action(async()=>{
   }
 
   if(siteIds.length){
-    sitesData=await check(
+    lastRoundsSites=await check(
       sb.from('sedes')
         .select('id,nombre')
         .in('id',siteIds)
     );
   }
 
+  lastRounds=rows;
+
   for(const r of rows){
-    const nombre=users.find(u=>u.id===r.vigilante_id)?.nombre||'Vigilante';
-    const sede=sitesData.find(s=>s.id===r.sede_id)?.nombre||'Sede';
+    const nombre=lastRoundsUsers.find(u=>u.id===r.vigilante_id)?.nombre||'Vigilante';
+    const sede=lastRoundsSites.find(s=>s.id===r.sede_id)?.nombre||'Sede';
 
     const c=el('div');
     c.className='record';
@@ -815,10 +826,11 @@ $('rounds').onclick=()=>action(async()=>{
     root.append(c);
   }
 
+  $('printRounds').disabled=false;
   msg('Historial actualizado. Turnos encontrados: '+rows.length);
 });
 
-// IMPRIMIR HISTORIAL DE TURNOS
+// IMPRIMIR EL HISTORIAL YA CONSULTADO
 $('printRounds').onclick=()=>{
   if(!lastRounds.length){
     msg('Primero debes consultar las rondas.');
@@ -830,8 +842,9 @@ $('printRounds').onclick=()=>{
 
   a.append(
     el('h1','RONDA CONTROL'),
-    el('h2','Historial de turnos'),
+    el('h2','HISTORIAL DE TURNOS'),
     el('p','Fecha de impresión: '+new Date().toLocaleString('es-CO')),
+    el('p','Total de turnos: '+lastRounds.length),
     el('hr')
   );
 
@@ -858,39 +871,6 @@ $('printRounds').onclick=()=>{
   a.hidden=false;
   window.print();
 };
-
-let lastRoundsUsers=[];
-let lastRoundsSites=[];
-
-// Se guardan los nombres obtenidos para la impresión.
-const originalRoundsHandler=$('rounds').onclick;
-$('rounds').onclick=()=>action(async()=>{
-  await originalRoundsHandler();
-});
-
-// Consulta de rondas con datos para imprimir.
-async function loadRoundPrintData(){
-  const rows=lastRounds;
-  const userIds=[...new Set(rows.map(r=>r.vigilante_id).filter(Boolean))];
-  const siteIds=[...new Set(rows.map(r=>r.sede_id).filter(Boolean))];
-
-  lastRoundsUsers=userIds.length
-    ?await check(sb.from('usuarios').select('id,nombre').in('id',userIds))
-    :[];
-
-  lastRoundsSites=siteIds.length
-    ?await check(sb.from('sedes').select('id,nombre').in('id',siteIds))
-    :[];
-}
-
-// Actualiza los datos de impresión después de consultar.
-$('rounds').addEventListener('click',async()=>{
-  try{
-    await loadRoundPrintData();
-  }catch(e){
-    msg('No se pudieron preparar los datos de impresión: '+e.message);
-  }
-});
 
 window.addEventListener('afterprint',()=>{
   $('print').hidden=true;
