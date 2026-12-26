@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ronda Control V5</title>
+<title>Ronda Control V5 corregida</title>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
@@ -51,13 +51,26 @@ header small{color:white}
 video,img{width:100%;max-width:400px}
 label{display:block;margin-top:8px}
 [hidden]{display:none!important}
+
 @media print{
   body>*{display:none!important}
   body>#print:not([hidden]){
     display:block!important;
-    text-align:center
+    max-width:none;
+    margin:0;
+    padding:10px;
+    color:#000;
+    background:#fff;
   }
   #print img{width:60mm}
+  #print .print-card{
+    border:1px solid #777;
+    padding:12px;
+    margin:10px 0;
+    page-break-inside:avoid;
+  }
+  #print h1,#print h2{margin-bottom:10px}
+  #print p{margin:5px 0}
 }
 </style>
 </head>
@@ -66,7 +79,7 @@ label{display:block;margin-top:8px}
 
 <header>
   <h1>Ronda Control</h1>
-  <small>Control de vigilancia · V5</small>
+  <small>Control de vigilancia · V5 corregida</small>
 </header>
 
 <section id="login">
@@ -109,6 +122,7 @@ label{display:block;margin-top:8px}
   <hr>
   <h3>Historial de turnos</h3>
   <button id="rounds">Consultar rondas</button>
+  <button id="printRounds">Imprimir historial de turnos</button>
   <div id="rlist"></div>
 
   <button id="outS" class="danger">Cerrar sesión</button>
@@ -177,6 +191,7 @@ const sb=window.supabase.createClient(url,key);
 let user=null,profile=null,siteName='',db=null,turn=null;
 let sites=[],timer=null,stream=null,scanTimer=null,camVersion=0;
 let working=false,syncing=false,gpsBusy=false;
+let lastRounds=[];
 
 const el=(tag,s)=>{
   const e=document.createElement(tag);
@@ -216,7 +231,7 @@ async function service(accion,payload={}){
   return d;
 }
 
-// Se conserva el almacenamiento local existente.
+// Se conserva el mismo almacenamiento de la versión anterior.
 const req=indexedDB.open('ronda-control-v5-segura',1);
 
 req.onupgradeneeded=()=>{
@@ -527,6 +542,7 @@ async function logout(){
 
   user=profile=null;
   turn=null;
+  lastRounds=[];
 
   $('guard').hidden=$('super').hidden=true;
   $('login').hidden=false;
@@ -739,12 +755,8 @@ $('points').onclick=()=>action(async()=>{
   if(!rows.length)root.append(el('p','No hay puntos.'));
 });
 
-window.addEventListener('afterprint',()=>$('print').hidden=true);
-
-// HISTORIAL DE TURNOS CORREGIDO
+// CONSULTAR HISTORIAL DE TURNOS
 $('rounds').onclick=()=>action(async()=>{
-  msg('Consultando historial de turnos...');
-
   const rows=await check(
     sb.from('rondas')
       .select('id,inicio,fin,sede_id,vigilante_id')
@@ -754,77 +766,135 @@ $('rounds').onclick=()=>action(async()=>{
 
   const root=$('rlist');
   root.replaceChildren();
+  lastRounds=rows;
 
   if(!rows.length){
-    root.append(el('p','No hay turnos registrados.'));
-    msg('No hay rondas para mostrar.');
+    root.append(el('p','Sin rondas.'));
+    msg('No hay turnos registrados.');
     return;
   }
 
-  const guardIds=[
-    ...new Set(rows.map(r=>r.vigilante_id).filter(Boolean))
-  ];
+  const userIds=[...new Set(rows.map(r=>r.vigilante_id).filter(Boolean))];
+  const siteIds=[...new Set(rows.map(r=>r.sede_id).filter(Boolean))];
 
-  const siteIds=[
-    ...new Set(rows.map(r=>r.sede_id).filter(Boolean))
-  ];
+  let users=[],sitesData=[];
 
-  const [guards,sitesData]=await Promise.all([
-    guardIds.length
-      ?check(
-        sb.from('usuarios')
-          .select('id,nombre')
-          .in('id',guardIds)
-      )
-      :Promise.resolve([]),
+  if(userIds.length){
+    users=await check(
+      sb.from('usuarios')
+        .select('id,nombre')
+        .in('id',userIds)
+    );
+  }
 
-    siteIds.length
-      ?check(
-        sb.from('sedes')
-          .select('id,nombre')
-          .in('id',siteIds)
-      )
-      :Promise.resolve([])
-  ]);
-
-  const guardMap=new Map(
-    guards.map(g=>[g.id,g.nombre])
-  );
-
-  const siteMap=new Map(
-    sitesData.map(s=>[s.id,s.nombre])
-  );
+  if(siteIds.length){
+    sitesData=await check(
+      sb.from('sedes')
+        .select('id,nombre')
+        .in('id',siteIds)
+    );
+  }
 
   for(const r of rows){
+    const nombre=users.find(u=>u.id===r.vigilante_id)?.nombre||'Vigilante';
+    const sede=sitesData.find(s=>s.id===r.sede_id)?.nombre||'Sede';
+
     const c=el('div');
     c.className='record';
 
-    const nombre=
-      guardMap.get(r.vigilante_id)||'Vigilante';
-
-    const sede=
-      siteMap.get(r.sede_id)||'Sede';
-
-    const inicio=r.inicio
-      ?new Date(r.inicio).toLocaleString('es-CO')
-      :'Sin fecha';
-
-    const fin=r.fin
-      ?new Date(r.fin).toLocaleString('es-CO')
-      :'Turno todavía en curso';
-
     c.append(
       el('strong',nombre),
-      el('p','Sede: '+sede),
-      el('p','Inicio: '+inicio),
-      el('p','Finalización: '+fin),
+      el('p',sede),
+      el('p','Inicio: '+new Date(r.inicio).toLocaleString('es-CO')),
+      el('p','Finalización: '+(
+        r.fin?new Date(r.fin).toLocaleString('es-CO'):'Turno todavía en curso'
+      )),
       el('p','Estado: '+(r.fin?'FINALIZADO':'EN CURSO'))
     );
 
     root.append(c);
   }
 
-  msg('Historial actualizado. '+rows.length+' turnos consultados.');
+  msg('Historial actualizado. Turnos encontrados: '+rows.length);
+});
+
+// IMPRIMIR HISTORIAL DE TURNOS
+$('printRounds').onclick=()=>{
+  if(!lastRounds.length){
+    msg('Primero debes consultar las rondas.');
+    return;
+  }
+
+  const a=$('print');
+  a.replaceChildren();
+
+  a.append(
+    el('h1','RONDA CONTROL'),
+    el('h2','Historial de turnos'),
+    el('p','Fecha de impresión: '+new Date().toLocaleString('es-CO')),
+    el('hr')
+  );
+
+  for(const r of lastRounds){
+    const nombre=lastRoundsUsers.find(u=>u.id===r.vigilante_id)?.nombre||'Vigilante';
+    const sede=lastRoundsSites.find(s=>s.id===r.sede_id)?.nombre||'Sede';
+
+    const c=el('div');
+    c.className='print-card';
+
+    c.append(
+      el('strong',nombre),
+      el('p','Sede: '+sede),
+      el('p','Inicio: '+new Date(r.inicio).toLocaleString('es-CO')),
+      el('p','Finalización: '+(
+        r.fin?new Date(r.fin).toLocaleString('es-CO'):'Turno todavía en curso'
+      )),
+      el('p','Estado: '+(r.fin?'FINALIZADO':'EN CURSO'))
+    );
+
+    a.append(c);
+  }
+
+  a.hidden=false;
+  window.print();
+};
+
+let lastRoundsUsers=[];
+let lastRoundsSites=[];
+
+// Se guardan los nombres obtenidos para la impresión.
+const originalRoundsHandler=$('rounds').onclick;
+$('rounds').onclick=()=>action(async()=>{
+  await originalRoundsHandler();
+});
+
+// Consulta de rondas con datos para imprimir.
+async function loadRoundPrintData(){
+  const rows=lastRounds;
+  const userIds=[...new Set(rows.map(r=>r.vigilante_id).filter(Boolean))];
+  const siteIds=[...new Set(rows.map(r=>r.sede_id).filter(Boolean))];
+
+  lastRoundsUsers=userIds.length
+    ?await check(sb.from('usuarios').select('id,nombre').in('id',userIds))
+    :[];
+
+  lastRoundsSites=siteIds.length
+    ?await check(sb.from('sedes').select('id,nombre').in('id',siteIds))
+    :[];
+}
+
+// Actualiza los datos de impresión después de consultar.
+$('rounds').addEventListener('click',async()=>{
+  try{
+    await loadRoundPrintData();
+  }catch(e){
+    msg('No se pudieron preparar los datos de impresión: '+e.message);
+  }
+});
+
+window.addEventListener('afterprint',()=>{
+  $('print').hidden=true;
+  $('print').replaceChildren();
 });
 
 $('start').onclick=()=>action(async()=>{
