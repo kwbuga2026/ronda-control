@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#12334d">
+  <title>Ronda Control</title>
+
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font: 16px system-ui, sans-serif;
+      background: #eef2f6;
+      color: #172b40;
+      max-width: 680px;
+      margin: auto;
+      padding: 16px;
+    }
+    header {
+      background: #12334d;
+      color: white;
+      padding: 20px;
+      border-radius: 16px;
+    }
+    h1, h2 { margin: 0 0 10px; }
+    section {
+      background: white;
+      border-radius: 14px;
+      padding: 16px;
+      margin: 14px 0;
+    }
+    input, select, textarea, button {
+      font: inherit;
+      width: 100%;
+      padding: 12px;
+      margin: 6px 0;
+      border: 1px solid #aab7c4;
+      border-radius: 8px;
+    }
+    button {
+      background: #174c70;
+      color: white;
+      border: 0;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled { opacity: .5; }
+    .danger { background: #a12c32; }
+    .secondary { background: #52677b; }
+    small { color: #52677b; }
+    header small { color: #d8e6f2; }
+    label { display: block; margin-top: 8px; }
+    textarea { min-height: 80px; }
+    video, img {
+      width: 100%;
+      border-radius: 10px;
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-size: 13px;
+    }
+    #status {
+      padding: 10px;
+      background: #eef2f6;
+      border-radius: 8px;
+    }
+    #message {
+      white-space: pre-wrap;
+      font-weight: 600;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+
+<body>
+  <header>
+    <h1>Ronda Control</h1>
+    <small>Control de vigilancia y rondas · Versión local</small>
+  </header>
+
+  <section>
+    <h2>1. Turno</h2>
+
+    <label for="company">Empresa</label>
+    <input id="company" placeholder="Nombre de la empresa">
+
+    <label for="site">Sede</label>
+    <input id="site" placeholder="Nombre de la sede">
+
+    <label for="guard">Vigilante</label>
+    <input id="guard" placeholder="Nombre del vigilante">
+
+    <button id="start" disabled>Iniciar turno</button>
+    <button id="stop" class="danger" disabled>
+      Finalizar turno
+    </button>
+
+    <p id="status">Cargando almacenamiento...</p>
+    <small id="gpsStatus">GPS inactivo</small>
+  </section>
+
+  <section>
+    <h2>2. Punto de control</h2>
+
+    <label for="point">Código del punto</label>
+    <input id="point" placeholder="Ejemplo: PC-001">
+
+    <button id="scan" disabled>Escanear QR</button>
+    <video id="video" hidden playsinline muted></video>
+    <button id="cancel" class="secondary" hidden>
+      Cerrar cámara
+    </button>
+
+    <label for="photo">Fotografía obligatoria</label>
+    <input id="photo" type="file"
+           accept="image/*" capture="environment">
+    <img id="preview" hidden alt="Vista previa de la fotografía">
+
+    <label for="note">Observaciones</label>
+    <textarea id="note" placeholder="Estado del punto"></textarea>
+
+    <button id="save" disabled>Guardar punto</button>
+  </section>
+
+  <section>
+    <h2>3. Novedades</h2>
+
+    <label for="kind">Tipo de novedad</label>
+    <select id="kind">
+      <option>Incidente</option>
+      <option>Daños</option>
+      <option>Puertas o ventanas abiertas</option>
+      <option>Personas o vehículos no autorizados</option>
+      <option>Luces apagadas</option>
+      <option>Otra novedad</option>
+    </select>
+
+    <textarea id="detail"
+              placeholder="Describe lo sucedido"></textarea>
+
+    <label for="novPhoto">Fotografía opcional</label>
+    <input id="novPhoto" type="file"
+           accept="image/*" capture="environment">
+
+    <button id="nov" disabled>Registrar novedad</button>
+  </section>
+
+  <section>
+    <h2>4. Historial y respaldo</h2>
+    <button id="refresh" disabled>Consultar registros</button>
+    <button id="export" class="secondary" disabled>
+      Exportar respaldo JSON
+    </button>
+    <pre id="history"></pre>
+  </section>
+
+  <p id="message" role="status" aria-live="polite"></p>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    window.addEventListener("error", e => {
+      const el = $("message");
+      if (el) el.textContent = "Error al cargar la aplicación: " + (e.message || "Error desconocido");
+    });
+
+    let db = null;
+    let active = null;
+    let timer = null;
+    let stream = null;
+    let scanTimer = null;
+    let previewURL = null;
+    let busy = false;
+    let gpsBusy = false;
+    let cameraVersion = 0;
+
+    const uid = () =>
+      globalThis.crypto?.randomUUID?.() ||
+      Date.now() + "-" + Math.random().toString(36).slice(2);
+
+    const now = () => new Date().toISOString();
+
+    function message(value) {
+      $("message").textContent = value;
+    }
+
+    function error(e) {
+      message("Error: " + (e?.message || String(e)));
+    }
+
+    function readAll() {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction("events", "readonly");
+        const r = tx.objectStore("events").getAll();
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+      });
+    }
+
+    function write(record) {
+      return new Promise((resolve, reject) => {
+        if (!db) return reject(new Error("Base local no disponible"));
+        const tx = db.transaction("events", "readwrite");
+        tx.objectStore("events").add(record);
+        tx.oncomplete = () => resolve(record);
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error || new Error("Guardado cancelado"));
+      });
+    }
+
+    function eventRecord(type, turn, extra = {}) {
+      return {
+        id: uid(),
+        type,
+        time: now(),
+        turn: turn.id,
+        company: turn.company,
+        site: turn.site,
+        guard: turn.guard,
+        ...extra
+      };
+    }
+
+    function updateUI() {
+      const ready = !!db && !busy;
+      $("start").disabled = !ready || !!active;
+      $("stop").disabled = !ready || !active;
+      ["scan", "save", "nov"].forEach(id => {
+        $(id).disabled = !ready || !active;
+      });
+      ["refresh", "export"].forEach(id => {
+        $(id).disabled = !ready;
+      });
+
+      ["company", "site", "guard"].forEach(id => {
+        $(id).disabled = !!active || busy;
+        if (active) $(id).value = active[id];
+      });
+
+      $("status").textContent = active
+        ? "Turno activo: " + active.guard + " · " + active.site
+        : "Sin turno activo";
+    }
+
+    async function run(action) {
+      if (busy || !db) return;
+      busy = true;
+      updateUI();
+      try {
+        await action();
+      } catch (e) {
+        error(e);
+      } finally {
+        busy = false;
+        updateUI();
+      }
+    }
+
+    function locate() {
+      return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) {
+          return reject(new Error("GPS no disponible"));
+        }
+
+        navigator.geolocation.getCurrentPosition(
+          p => resolve({
+            lat: p.coords.latitude,
+            lon: p.coords.longitude,
+            accuracy: p.coords.accuracy,
+            capturedAt: new Date(p.timestamp).toISOString()
+          }),
+          e => reject(new Error(e.message)),
+          {
+            enableHighAccuracy: true,
+            timeout: 12000,
+            maximumAge: 0
+          }
+        );
+      });
+    }
+
+    async function gps() {
+      if (!active || gpsBusy) return;
+      const turn = active;
+      gpsBusy = true;
+
+      try {
+        const pos = await locate();
+        if (active?.id !== turn.id) return;
+
+        await write(eventRecord("gps", turn, pos));
+        $("gpsStatus").textContent =
+          "GPS registrado · " + new Date().toLocaleTimeString();
+      } catch (e) {
+        if (active?.id === turn.id) {
+          $("gpsStatus").textContent = "GPS: " + e.message;
+        }
+      } finally {
+        gpsBusy = false;
+      }
+    }
+
+    function beginGPS() {
+      clearInterval(timer);
+      $("gpsStatus").textContent = "Solicitando ubicación...";
+      gps();
+      timer = setInterval(gps, 30000);
+    }
+
+    function closeCam() {
+      cameraVersion++;
+      clearInterval(scanTimer);
+      scanTimer = null;
+      stream?.getTracks().forEach(t => t.stop());
+      stream = null;
+      $("video").srcObject = null;
+      $("video").hidden = true;
+      $("cancel").hidden = true;
+    }
+
+    let request;
+    try {
+      request = indexedDB.open("ronda-control-demo", 1);
+    } catch (e) {
+      $("status").textContent = "Almacenamiento local no disponible.";
+      error(e);
+      throw e;
+    }
+    request.onblocked = () => {
+      $("status").textContent = "Cierra otras pestañas de Ronda Control y recarga.";
+    };
+
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains("events")) {
+        request.result.createObjectStore("events", { keyPath: "id" });
+      }
+    };
+
+    request.onsuccess = async () => {
+      db = request.result;
+      db.onversionchange = () => {
+        db.close();
+        db = null;
+        message("La base cambió. Recarga la página.");
+        updateUI();
+      };
+
+      try {
+        const records = await readAll();
+        const last = records
+          .filter(r => r.type === "inicio" || r.type === "fin")
+          .sort((a, b) => a.time.localeCompare(b.time))
+          .pop();
+
+        if (last?.type === "inicio") {
+          active = last;
+          beginGPS();
+        }
+        updateUI();
+      } catch (e) {
+        db = null;
+        $("status").textContent = "No se pudieron recuperar los registros.";
+        error(e);
+        updateUI();
+      }
+    };
+
+    request.onerror = () => {
+      $("status").textContent = "No se pudo abrir el almacenamiento local.";
+      message("Revisa los permisos de almacenamiento del navegador.");
+    };
+
+    $("start").onclick = () => run(async () => {
+      if (active) return;
+
+      const company = $("company").value.trim();
+      const site = $("site").value.trim();
+      const guard = $("guard").value.trim();
+
+      if (!company || !site || !guard) {
+        return message("Completa empresa, sede y vigilante.");
+      }
+
+      const turn = {
+        id: uid(),
+        type: "inicio",
+        time: now(),
+        company, site, guard
+      };
+
+      await write(turn);
+      active = turn;
+      beginGPS();
+      message("Turno iniciado.");
+    });
+
+    $("stop").onclick = () => run(async () => {
+      if (!active) return;
+      if (!confirm("¿Deseas finalizar el turno activo?")) return;
+
+      await write(eventRecord("fin", active));
+      active = null;
+      clearInterval(timer);
+      closeCam();
+      $("gpsStatus").textContent = "GPS inactivo";
+      message("Turno finalizado.");
+    });
+
+    $("scan").onclick = async () => {
+      if (!active) return;
+
+      closeCam();
+      const version = cameraVersion;
+
+      try {
+        if (!("BarcodeDetector" in window)) {
+          return message(
+            "Este navegador no admite lectura QR nativa. " +
+            "Escribe el código manualmente."
+          );
+        }
+
+        const detector = new BarcodeDetector({ formats: ["qr_code"] });
+
+        const camera = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } },
+          audio: false
+        });
+
+        if (version !== cameraVersion || !active) {
+          camera.getTracks().forEach(t => t.stop());
+          return;
+        }
+
+        stream = camera;
+        $("video").srcObject = stream;
+        $("video").hidden = false;
+        $("cancel").hidden = false;
+        await $("video").play();
+
+        let detecting = false;
+
+        scanTimer = setInterval(async () => {
+          if (detecting || version !== cameraVersion) return;
+          detecting = true;
+
+          try {
+            const codes = await detector.detect($("video"));
+            if (codes.length && version === cameraVersion) {
+              $("point").value = codes[0].rawValue;
+              closeCam();
+              message("QR leído. Adjunta la fotografía.");
+            }
+          } catch (e) {
+            closeCam();
+            error(e);
+          } finally {
+            detecting = false;
+          }
+        }, 500);
+      } catch (e) {
+        closeCam();
+        error(e);
+      }
+    };
+
+    $("cancel").onclick = closeCam;
+
+    $("photo").onchange = () => {
+      if (previewURL) URL.revokeObjectURL(previewURL);
+      const file = $("photo").files[0];
+      $("preview").hidden = !file;
+
+      if (file) {
+        previewURL = URL.createObjectURL(file);
+        $("preview").src = previewURL;
+      }
+    };
+
+    $("save").onclick = () => run(async () => {
+      if (!active) return message("Inicia un turno primero.");
+
+      const turn = active;
+      const point = $("point").value.trim();
+      const photo = $("photo").files[0];
+
+      if (!point || !photo) {
+        return message("El código y la fotografía son obligatorios.");
+      }
+
+      if (!photo.type.startsWith("image/")) {
+        return message("Selecciona un archivo de imagen.");
+      }
+
+      message("Obteniendo ubicación...");
+      const pos = await locate();
+
+      await write(eventRecord("punto", turn, {
+        point,
+        photo,
+        note: $("note").value.trim(),
+        ...pos
+      }));
+
+      $("point").value = "";
+      $("photo").value = "";
+      $("photo").dispatchEvent(new Event("change"));
+      $("note").value = "";
+      message("Punto guardado correctamente en este dispositivo.");
+    });
+
+    $("nov").onclick = () => run(async () => {
+      if (!active) return message("Inicia un turno primero.");
+
+      const detail = $("detail").value.trim();
+      if (!detail) return message("Describe la novedad.");
+
+      const turn = active;
+      let pos = {};
+
+      try {
+        pos = await locate();
+      } catch (e) {
+        pos = { gpsError: e.message };
+      }
+
+      await write(eventRecord("novedad", turn, {
+        kind: $("kind").value,
+        detail,
+        photo: $("novPhoto").files[0] || null,
+        ...pos
+      }));
+
+      $("detail").value = "";
+      $("novPhoto").value = "";
+      message("Novedad guardada localmente.");
+    });
+
+    $("refresh").onclick = () => run(async () => {
+      const records = await readAll();
+      records.sort((a, b) => b.time.localeCompare(a.time));
+
+      $("history").textContent = records.map(r => {
+        const { photo, ...rest } = r;
+        return JSON.stringify({
+          ...rest,
+          photo: photo ? "Adjunta" : null
+        }, null, 2);
+      }).join("\n\n");
+
+      message("Registros encontrados: " + records.length);
+    });
+
+    function photoToDataURL(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+    }
+
+    $("export").onclick = () => run(async () => {
+      const records = await readAll();
+
+      for (const r of records) {
+        if (r.photo instanceof Blob) {
+          r.photo = await photoToDataURL(r.photo);
+        }
+      }
+
+      const blob = new Blob(
+        [JSON.stringify(records, null, 2)],
+        { type: "application/json" }
+      );
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "ronda-respaldo-" +
+        new Date().toISOString().slice(0, 10) + ".json";
+
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      message("Exportación solicitada.");
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && active) gps();
+      if (document.hidden) closeCam();
+    });
+
+    window.addEventListener("pagehide", closeCam);
+  </script>
+</body>
+</html>
