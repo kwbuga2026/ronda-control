@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ronda Control V6</title>
+<title>Ronda Control V7</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <style>
@@ -26,6 +26,16 @@ video,img{width:100%;max-width:400px}
 label{display:block;margin-top:8px}
 [hidden]{display:none!important}
 .action-button{background:#176b45!important;color:white!important;font-weight:bold}
+.main-report-button{
+ background:#087b48!important;
+ color:white!important;
+ font-size:19px!important;
+ font-weight:800!important;
+ padding:18px!important;
+ border:3px solid #075b36!important;
+ margin:15px 0 20px!important;
+ box-shadow:0 3px 8px #0003;
+}
 .report-photo{max-width:260px;display:block;margin-top:10px;border-radius:8px}
 @media print{
  body>*{display:none!important}
@@ -41,7 +51,7 @@ label{display:block;margin-top:8px}
 
 <header>
 <h1>Ronda Control</h1>
-<small>Control de vigilancia · V6</small>
+<small>Control de vigilancia · V7</small>
 </header>
 
 <section id="login">
@@ -54,6 +64,12 @@ label{display:block;margin-top:8px}
 <section id="super" hidden>
 <h2>Supervisor</h2>
 <p id="welcome"></p>
+
+<!-- BOTÓN PRINCIPAL DE ACCESO AL REPORTE -->
+<button id="openReport" class="main-report-button" type="button">
+REPORTE GENERAL DE VIGILANCIA
+</button>
+
 <button id="reload">Actualizar vigilantes</button>
 <div id="guards"></div>
 
@@ -80,6 +96,9 @@ label{display:block;margin-top:8px}
 <div id="rlist"></div>
 
 <hr>
+
+<!-- SECCIÓN DEL REPORTE -->
+<div id="reportSection">
 <h2>Reporte general de vigilancia</h2>
 <p><small>Consulta registros sincronizados, puntos QR, novedades, fotografías y ubicaciones.</small></p>
 
@@ -91,6 +110,7 @@ label{display:block;margin-top:8px}
 <button id="runReport" class="action-button">CONSULTAR REPORTE GENERAL</button>
 <button id="printReport" disabled>IMPRIMIR REPORTE GENERAL</button>
 <div id="reportResults"></div>
+</div>
 
 <button id="outS" class="danger">Cerrar sesión</button>
 </section>
@@ -431,6 +451,12 @@ $('enter').onclick=()=>action(async()=>{
  $('pass').value='';
 });
 $('outS').onclick=$('outG').onclick=logout;
+
+// Botón superior: lleva directamente al reporte.
+$('openReport').onclick=()=>{
+ $('reportSection').scrollIntoView({behavior:'smooth',block:'start'});
+ msg('Reporte general de vigilancia.');
+};
 
 async function loadSuper(){
  sites=await check(sb.from('sedes').select('id,nombre')
