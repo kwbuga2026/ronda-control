@@ -1,9 +1,10 @@
+
 <!doctype html>
 <html lang="es">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ronda Control V5 corregida</title>
+<title>Ronda Control V5</title>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
@@ -65,7 +66,7 @@ label{display:block;margin-top:8px}
 
 <header>
   <h1>Ronda Control</h1>
-  <small>Control de vigilancia · V5 corregida</small>
+  <small>Control de vigilancia · V5</small>
 </header>
 
 <section id="login">
@@ -106,8 +107,10 @@ label{display:block;margin-top:8px}
   <div id="plist"></div>
 
   <hr>
+  <h3>Historial de turnos</h3>
   <button id="rounds">Consultar rondas</button>
   <div id="rlist"></div>
+
   <button id="outS" class="danger">Cerrar sesión</button>
 </section>
 
@@ -213,7 +216,7 @@ async function service(accion,payload={}){
   return d;
 }
 
-// Se conserva el mismo almacenamiento de la versión anterior.
+// Se conserva el almacenamiento local existente.
 const req=indexedDB.open('ronda-control-v5-segura',1);
 
 req.onupgradeneeded=()=>{
@@ -331,7 +334,6 @@ async function remote(r){
     return;
   }
 
-  // Consulta del QR mediante smart-service.
   let point=null;
 
   if(r.type==='punto'){
@@ -739,10 +741,13 @@ $('points').onclick=()=>action(async()=>{
 
 window.addEventListener('afterprint',()=>$('print').hidden=true);
 
+// HISTORIAL DE TURNOS CORREGIDO
 $('rounds').onclick=()=>action(async()=>{
+  msg('Consultando historial de turnos...');
+
   const rows=await check(
     sb.from('rondas')
-      .select('id,inicio,fin,sede_id,vigilante_id,usuarios(nombre),sedes(nombre)')
+      .select('id,inicio,fin,sede_id,vigilante_id')
       .order('inicio',{ascending:false})
       .limit(100)
   );
@@ -750,21 +755,76 @@ $('rounds').onclick=()=>action(async()=>{
   const root=$('rlist');
   root.replaceChildren();
 
+  if(!rows.length){
+    root.append(el('p','No hay turnos registrados.'));
+    msg('No hay rondas para mostrar.');
+    return;
+  }
+
+  const guardIds=[
+    ...new Set(rows.map(r=>r.vigilante_id).filter(Boolean))
+  ];
+
+  const siteIds=[
+    ...new Set(rows.map(r=>r.sede_id).filter(Boolean))
+  ];
+
+  const [guards,sitesData]=await Promise.all([
+    guardIds.length
+      ?check(
+        sb.from('usuarios')
+          .select('id,nombre')
+          .in('id',guardIds)
+      )
+      :Promise.resolve([]),
+
+    siteIds.length
+      ?check(
+        sb.from('sedes')
+          .select('id,nombre')
+          .in('id',siteIds)
+      )
+      :Promise.resolve([])
+  ]);
+
+  const guardMap=new Map(
+    guards.map(g=>[g.id,g.nombre])
+  );
+
+  const siteMap=new Map(
+    sitesData.map(s=>[s.id,s.nombre])
+  );
+
   for(const r of rows){
     const c=el('div');
     c.className='record';
 
+    const nombre=
+      guardMap.get(r.vigilante_id)||'Vigilante';
+
+    const sede=
+      siteMap.get(r.sede_id)||'Sede';
+
+    const inicio=r.inicio
+      ?new Date(r.inicio).toLocaleString('es-CO')
+      :'Sin fecha';
+
+    const fin=r.fin
+      ?new Date(r.fin).toLocaleString('es-CO')
+      :'Turno todavía en curso';
+
     c.append(
-      el('strong',r.usuarios?.nombre||'Vigilante'),
-      el('p',r.sedes?.nombre||''),
-      el('p','Inicio: '+new Date(r.inicio).toLocaleString('es-CO')),
-      el('p',r.fin?'Finalizada':'En curso')
+      el('strong',nombre),
+      el('p','Sede: '+sede),
+      el('p','Inicio: '+inicio),
+      el('p','Finalización: '+fin),
+      el('p','Estado: '+(r.fin?'FINALIZADO':'EN CURSO'))
     );
 
     root.append(c);
   }
 
-  if(!rows.length)root.append(el('p','Sin rondas.'));
+  msg('Historial actualizado. '+rows.length+' turnos consultados.');
 });
 
 $('start').onclick=()=>action(async()=>{
