@@ -70,6 +70,11 @@
       white-space: pre-wrap;
       font-weight: 600;
     }
+    .record { border: 1px solid #cbd5df; border-radius: 10px;
+      padding: 12px; margin: 10px 0; overflow-wrap: anywhere; }
+    .record p { margin: 5px 0; }
+    .record img { max-width: 360px; height: auto; }
+    .record a { display: inline-block; margin-top: 8px; color: #174c70; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -153,7 +158,19 @@
     <button id="export" class="secondary" disabled>
       Exportar respaldo JSON
     </button>
-    <pre id="history"></pre>
+    <div id="filters" hidden>
+      <label for="filterDate">Fecha (Colombia)</label>
+      <input id="filterDate" type="date">
+      <label for="filterCompany">Empresa</label>
+      <select id="filterCompany"><option value="">Todas</option></select>
+      <label for="filterSite">Sede</label>
+      <select id="filterSite"><option value="">Todas</option></select>
+      <label for="filterGuard">Vigilante</label>
+      <select id="filterGuard"><option value="">Todos</option></select>
+      <button id="clearFilters" class="secondary">Limpiar filtros</button>
+    </div>
+    <p id="count" role="status"></p>
+    <div id="history"></div>
   </section>
 
   <p id="message" role="status" aria-live="polite"></p>
@@ -537,20 +554,105 @@
       message("Novedad guardada localmente.");
     });
 
-    $("refresh").onclick = () => run(async () => {
-      const records = await readAll();
-      records.sort((a, b) => b.time.localeCompare(a.time));
-
-      $("history").textContent = records.map(r => {
-        const { photo, ...rest } = r;
-        return JSON.stringify({
-          ...rest,
-          photo: photo ? "Adjunta" : null
-        }, null, 2);
-      }).join("\n\n");
-
-      message("Registros encontrados: " + records.length);
+    let historyRecords = [];
+    let historyURLs = [];
+    const dateFormat = new Intl.DateTimeFormat("es-CO", {
+      timeZone: "America/Bogota", dateStyle: "short", timeStyle: "medium"
     });
+    const dayFormat = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Bogota", year: "numeric", month: "2-digit", day: "2-digit"
+    });
+    function localDay(t) {
+      const parts = Object.fromEntries(dayFormat.formatToParts(new Date(t))
+        .map(p => [p.type, p.value]));
+      return parts.year + "-" + parts.month + "-" + parts.day;
+    }
+    function element(tag, value) {
+      const el = document.createElement(tag);
+      if (value !== undefined) el.textContent = value;
+      return el;
+    }
+    const filterFields = [
+      ["filterCompany", "company", "Todas"],
+      ["filterSite", "site", "Todas"],
+      ["filterGuard", "guard", "Todos"]
+    ];
+    function fillFilters() {
+      for (const [id, field, label] of filterFields) {
+        const select = $(id), old = select.value;
+        select.replaceChildren(new Option(label, ""));
+        const values = [...new Set(historyRecords.map(r => r[field]).filter(Boolean))].sort();
+        values.forEach(v => select.add(new Option(v, v)));
+        if (values.includes(old)) select.value = old;
+      }
+    }
+    function renderHistory() {
+      historyURLs.forEach(url => URL.revokeObjectURL(url));
+      historyURLs = [];
+      const root = $("history");
+      root.replaceChildren();
+      const day = $("filterDate").value;
+      const filtered = historyRecords.filter(r =>
+        (!day || localDay(r.time) === day) &&
+        filterFields.every(([id, field]) => !$(id).value || r[field] === $(id).value)
+      );
+      $("count").textContent = "Registros mostrados: " + filtered.length +
+        " de " + historyRecords.length;
+      const labels = {inicio:"Inicio de turno", fin:"Fin de turno",
+        punto:"Punto de control", gps:"Ubicación GPS", novedad:"Novedad"};
+      for (const r of filtered) {
+        const card = element("article");
+        card.className = "record";
+        card.append(element("strong", labels[r.type] || r.type));
+        card.append(element("p", dateFormat.format(new Date(r.time))));
+        for (const [label, value] of [
+          ["Empresa", r.company], ["Sede", r.site], ["Vigilante", r.guard],
+          ["Punto", r.point], ["Tipo", r.kind], ["Observaciones", r.note],
+          ["Detalle", r.detail]
+        ]) {
+          if (value) card.append(element("p", label + ": " + value));
+        }
+        if (r.photo instanceof Blob) {
+          const url = URL.createObjectURL(r.photo);
+          historyURLs.push(url);
+          const details = element("details");
+          details.append(element("summary", "Ver fotografía"));
+          const img = element("img");
+          img.src = url; img.alt = "Fotografía del registro"; img.loading = "lazy";
+          details.append(img); card.append(details);
+        } else if (typeof r.photo === "string" && r.photo.startsWith("data:image/")) {
+          const details = element("details");
+          details.append(element("summary", "Ver fotografía"));
+          const img = element("img");
+          img.src = r.photo; img.alt = "Fotografía del registro";
+          details.append(img); card.append(details);
+        }
+        if (Number.isFinite(r.lat) && Number.isFinite(r.lon)) {
+          if (Number.isFinite(r.accuracy))
+            card.append(element("p", "Precisión GPS: " + Math.round(r.accuracy) + " m"));
+          const link = element("a", "Abrir en Google Maps");
+          link.href = "https://www.google.com/maps?q=" + r.lat + "," + r.lon;
+          link.target = "_blank"; link.rel = "noopener noreferrer";
+          card.append(link);
+        }
+        root.append(card);
+      }
+    }
+    $("refresh").onclick = () => run(async () => {
+      historyRecords = await readAll();
+      historyRecords.sort((a, b) => b.time.localeCompare(a.time));
+      $("filters").hidden = false;
+      fillFilters();
+      renderHistory();
+      message("Historial actualizado.");
+    });
+    ["filterDate", ...filterFields.map(f => f[0])].forEach(id =>
+      $(id).addEventListener("change", renderHistory));
+    $("clearFilters").onclick = () => {
+      $("filterDate").value = "";
+      filterFields.forEach(([id]) => $(id).value = "");
+      renderHistory();
+    };
 
     function photoToDataURL(file) {
       return new Promise((resolve, reject) => {
