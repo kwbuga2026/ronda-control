@@ -173,6 +173,27 @@
     <div id="history"></div>
   </section>
 
+  <section>
+    <h2>5. Catálogo de puntos y QR</h2>
+    <p>Crea los puntos en este dispositivo e imprime sus etiquetas.</p>
+    <label for="catCompany">Empresa</label><input id="catCompany" placeholder="Nombre de empresa">
+    <label for="catSite">Sede</label><input id="catSite" placeholder="Nombre de sede">
+    <label for="catName">Nombre del punto</label><input id="catName" placeholder="Ejemplo: Portería">
+    <label for="catCode">Código único en la sede</label><input id="catCode" maxlength="17" placeholder="Ejemplo: PC-001">
+    <button id="addPoint">Crear punto</button>
+    <button id="showCatalog" class="secondary">Consultar catálogo</button>
+    <div id="catalogList"></div>
+  </section>
+  <div id="printQR" hidden></div>
+  <style>
+    #printQR { text-align:center; background:white; color:black; padding:16px; }
+    #printQR canvas { width:55mm; height:55mm; image-rendering:pixelated; }
+    @media print {
+      body { max-width:none; margin:0; padding:0; background:white; }
+      body > * { display:none !important; }
+      body > #printQR:not([hidden]) { display:block !important; }
+    }
+  </style>
   <p id="message" role="status" aria-live="polite"></p>
 
   <script>
@@ -246,7 +267,7 @@
       ["scan", "save", "nov"].forEach(id => {
         $(id).disabled = !ready || !active;
       });
-      ["refresh", "export"].forEach(id => {
+      ["refresh", "export", "addPoint", "showCatalog"].forEach(id => {
         $(id).disabled = !ready;
       });
 
@@ -638,8 +659,61 @@
         root.append(card);
       }
     }
+    // QR versión 1-L, modo byte, máscara 0. Códigos ASCII de hasta 17 caracteres.
+    function drawQR(canvas, value) {
+      const bytes = Array.from(value, c => c.charCodeAt(0));
+      if (!bytes.length || bytes.length > 17 || bytes.some(b => b > 127)) throw Error('Código QR no válido');
+      const bits = [];
+      function put(n, len) { for (let i=len-1;i>=0;i--) bits.push((n>>>i)&1); }
+      put(4,4); put(bytes.length,8); bytes.forEach(b=>put(b,8));
+      put(0,Math.min(4,152-bits.length)); while(bits.length%8) bits.push(0);
+      const data=[]; for(let i=0;i<bits.length;i+=8) data.push(bits.slice(i,i+8).reduce((a,b)=>(a<<1)|b,0));
+      for(let i=0;data.length<19;i++) data.push(i%2 ? 0x11 : 0xec);
+      function mul(a,b) { let r=0; while(b){if(b&1)r^=a; b>>=1; a<<=1; if(a&256)a^=0x11d;} return r; }
+      let gen=[1], root=1;
+      for(let i=0;i<7;i++){const next=Array(gen.length+1).fill(0); gen.forEach((v,j)=>{next[j]^=v;next[j+1]^=mul(v,root);});gen=next;root=mul(root,2);}
+      const rem=Array(7).fill(0);
+      for(const b of data){const f=b^rem.shift();rem.push(0);for(let j=0;j<7;j++)rem[j]^=mul(gen[j+1],f);}
+      const stream=[]; for(const b of data.concat(rem))for(let i=7;i>=0;i--)stream.push((b>>>i)&1);
+      const n=21, m=Array.from({length:n},()=>Array(n).fill(null));
+      const set=(x,y,v)=>{if(x>=0&&x<n&&y>=0&&y<n)m[y][x]=!!v;};
+      function finder(cx,cy){for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++){const d=Math.max(Math.abs(dx),Math.abs(dy));set(cx+dx,cy+dy,d!==2&&d!==4);}}
+      finder(3,3);finder(17,3);finder(3,17);
+      for(let i=8;i<13;i++){set(6,i,i%2===0);set(i,6,i%2===0);}
+      const fmt=0x77c4, bit=i=>(fmt>>>i)&1;
+      for(let i=0;i<=5;i++)set(8,i,bit(i));set(8,7,bit(6));set(8,8,bit(7));set(7,8,bit(8));
+      for(let i=9;i<15;i++)set(14-i,8,bit(i));
+      for(let i=0;i<8;i++)set(n-1-i,8,bit(i));
+      for(let i=8;i<15;i++)set(8,n-15+i,bit(i));set(8,n-8,true);
+      let k=0,up=true;
+      for(let right=n-1;right>=1;right-=2){if(right===6)right=5;for(let v=0;v<n;v++){const y=up?n-1-v:v;for(let j=0;j<2;j++){const x=right-j;if(m[y][x]===null){const b=k<stream.length?stream[k++]:0;set(x,y,!!b!==((x+y)%2===0));}}}up=!up;}
+      canvas.width=290;canvas.height=290;const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,290,290);ctx.fillStyle='#000';for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(m[y][x])ctx.fillRect((x+4)*10,(y+4)*10,10,10);
+    }
+    let catalog = [];
+    function renderCatalog() {
+      const root=$('catalogList'); root.replaceChildren();
+      if(!catalog.length){root.append(element('p','No hay puntos creados en este dispositivo.'));return;}
+      for(const p of catalog){
+        const card=element('article');card.className='record';
+        card.append(element('strong',p.code+' · '+p.name),element('p',p.company+' / '+p.site));
+        const btn=element('button','Ver e imprimir QR');btn.type='button';
+        btn.onclick=()=>{const area=$('printQR');area.replaceChildren();area.append(element('h2',p.name),element('p',p.company+' · '+p.site),element('p',p.code));const canvas=element('canvas');drawQR(canvas,p.code);area.append(canvas);area.hidden=false;window.print();};
+        card.append(btn);root.append(card);
+      }
+    }
+    async function loadCatalog(){catalog=(await readAll()).filter(r=>r.type==='catalogo');catalog.sort((a,b)=>a.code.localeCompare(b.code));renderCatalog();}
+    $('addPoint').onclick=()=>run(async()=>{
+      const company=$('catCompany').value.trim(),site=$('catSite').value.trim(),name=$('catName').value.trim(),code=$('catCode').value.trim().toUpperCase();
+      if(!company||!site||!name||!/^[-A-Z0-9_]{1,17}$/.test(code))return message('Completa los datos. Código: máximo 17 letras sin tilde, números, guion o guion bajo.');
+      await loadCatalog();
+      if(catalog.some(p=>p.company.toLowerCase()===company.toLowerCase()&&p.site.toLowerCase()===site.toLowerCase()&&p.code===code))return message('Ya existe ese código en la sede.');
+      await write({id:uid(),type:'catalogo',time:now(),company,site,name,code});
+      $('catName').value='';$('catCode').value='';await loadCatalog();message('Punto creado. Ya puedes imprimir su QR.');
+    });
+    $('showCatalog').onclick=()=>run(loadCatalog);
+    window.addEventListener('afterprint',()=>{$('printQR').hidden=true;});
     $("refresh").onclick = () => run(async () => {
-      historyRecords = await readAll();
+      historyRecords = (await readAll()).filter(r => r.type !== "catalogo");
       historyRecords.sort((a, b) => b.time.localeCompare(a.time));
       $("filters").hidden = false;
       fillFilters();
