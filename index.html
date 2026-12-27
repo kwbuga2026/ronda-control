@@ -87,6 +87,20 @@ label{display:block;margin-top:8px}
 <div id="driveStatus" role="status" aria-live="polite"></div>
 </div>
 
+<div class="admin-card" id="supervisorManagement">
+<h3>Administración de supervisores</h3>
+<p>Crea y administra los accesos de los supervisores. Esta sección solo está disponible para el administrador general.</p>
+<button id="refreshSupervisors" class="admin-button" type="button">ACTUALIZAR SUPERVISORES</button>
+<div id="supervisorList" aria-live="polite"></div>
+<hr>
+<h3>Crear supervisor</h3>
+<label>Nombre<input id="supervisorName" autocomplete="off" maxlength="120"></label>
+<label>Código de acceso<input id="supervisorCode" autocomplete="off" maxlength="30"></label>
+<label>Contraseña (mínimo 8 caracteres)<input id="supervisorPassword" type="password" autocomplete="new-password"></label>
+<button id="createSupervisor" class="admin-button" type="button">CREAR SUPERVISOR</button>
+<div id="supervisorStatus" role="status" aria-live="polite"></div>
+</div>
+
 <div class="admin-card">
 <h3>Respaldos de seguridad</h3>
 <p>Genera una copia de seguridad de los datos y evidencias de Ronda Control y envíala a Google Drive.</p>
@@ -610,6 +624,12 @@ async function show(p){
   $('backupHistoryStatus').textContent='Consultando el historial de respaldos...';
   msg('Sesión de administrador general iniciada.');
 
+  try{
+   await loadSupervisors();
+  }catch(e){
+   $('supervisorStatus').textContent='No se pudo cargar la lista de supervisores: '+e.message;
+  }
+
   // Carga automáticamente el historial al ingresar.
   try{
    await loadBackupHistory();
@@ -660,6 +680,8 @@ async function logout(){
  $('backupStatus').textContent='No se ha ejecutado ningún respaldo desde esta pantalla.';
  $('backupHistoryStatus').textContent='Pulsa actualizar historial para consultar las copias guardadas.';
  $('backupHistoryList').replaceChildren();
+ $('supervisorList').replaceChildren();
+ $('supervisorStatus').textContent='';
  $('printRounds').disabled=false;
  $('printReport').disabled=true;
  msg('Sesión cerrada.');
@@ -680,7 +702,7 @@ $('enter').onclick=()=>action(async()=>{
    p=await check(sb.from('usuarios').select('*')
     .eq('id',d.user.id).single());
 
-   if(!['supervisor','administrador_general'].includes(p.rol)){
+   if(p.rol!=='administrador_general'){
     await sb.auth.signOut();
     throw Error('Acceso no autorizado para este usuario.');
    }
@@ -703,6 +725,66 @@ $('enter').onclick=()=>action(async()=>{
 });
 
 $('outS').onclick=$('outG').onclick=$('outA').onclick=logout;
+
+// ADMINISTRACIÓN DE SUPERVISORES: SOLO ADMINISTRADOR GENERAL
+async function loadSupervisors(){
+ if(!profile||profile.rol!=='administrador_general')
+  throw Error('Solo el administrador general puede administrar supervisores.');
+ const root=$('supervisorList');
+ root.replaceChildren(el('p','Consultando supervisores...'));
+ const d=await service('listar_supervisores');
+ root.replaceChildren();
+ for(const s of d.supervisores||[]){
+  const card=el('div');
+  card.className='record';
+  card.append(
+   el('strong',s.nombre+' · '+s.codigo),
+   el('p',s.activo?'Acceso activo':'Acceso inactivo')
+  );
+  const edit=el('button','Editar datos / contraseña');
+  edit.onclick=()=>action(async()=>{
+   const nombre=prompt('Nombre del supervisor:',s.nombre);
+   if(nombre===null)return;
+   const codigo=prompt('Código de acceso:',s.codigo);
+   if(codigo===null)return;
+   const password=prompt('Nueva contraseña (dejar vacío para conservar):','');
+   if(password===null)return;
+   await service('actualizar_supervisor',{id:s.id,nombre,codigo,password});
+   $('supervisorStatus').textContent='Supervisor actualizado correctamente.';
+   await loadSupervisors();
+  });
+  const toggle=el('button',s.activo?'Desactivar acceso':'Activar acceso');
+  toggle.onclick=()=>action(async()=>{
+   const question=s.activo
+    ?'¿Desactivar el acceso de este supervisor? No se eliminarán sus datos.'
+    :'¿Activar nuevamente el acceso de este supervisor?';
+   if(!confirm(question))return;
+   await service('cambiar_estado_supervisor',{id:s.id,activo:!s.activo});
+   $('supervisorStatus').textContent='Estado del supervisor actualizado.';
+   await loadSupervisors();
+  });
+  card.append(edit,toggle);
+  root.append(card);
+ }
+ if(!(d.supervisores||[]).length)root.append(el('p','Todavía no hay supervisores creados.'));
+}
+
+$('refreshSupervisors').onclick=()=>action(loadSupervisors);
+$('createSupervisor').onclick=()=>action(async()=>{
+ if(!profile||profile.rol!=='administrador_general')
+  throw Error('Acceso exclusivo del administrador general.');
+ const nombre=$('supervisorName').value.trim();
+ const codigo=$('supervisorCode').value.trim().toUpperCase();
+ const password=$('supervisorPassword').value;
+ if(!nombre||!codigo||password.length<8)
+  throw Error('Completa nombre, código y contraseña de mínimo 8 caracteres.');
+ await service('crear_supervisor',{nombre,codigo,password});
+ $('supervisorName').value='';
+ $('supervisorCode').value='';
+ $('supervisorPassword').value='';
+ $('supervisorStatus').textContent='Supervisor creado correctamente.';
+ await loadSupervisors();
+});
 
 // CONECTAR GOOGLE DRIVE
 $('connectDrive').onclick=()=>action(async()=>{
