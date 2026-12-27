@@ -1,10 +1,9 @@
-
 <!doctype html>
 <html lang="es">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ronda Control V12</title>
+<title>Ronda Control V13</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -39,6 +38,8 @@ label{display:block;margin-top:8px}
 .bulk-help{background:#eef6fb;border-left:4px solid #176b45;padding:10px;border-radius:6px}
 .admin-card{border:1px solid #cbd8e2;border-radius:12px;padding:16px;margin:12px 0}
 .admin-button{background:#176b45!important;color:white!important;font-weight:bold}
+.backup-button{background:#087b48!important;color:white!important;font-size:18px!important;font-weight:800!important;padding:16px!important}
+.backup-status{background:#eef6fb;border:1px solid #cbd8e2;border-radius:8px;padding:12px;margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere}
 @media print{
  body>*{display:none!important}
  body>#print:not([hidden]){display:block!important;max-width:none;margin:0;padding:8mm;color:#000;background:#fff}
@@ -56,7 +57,7 @@ label{display:block;margin-top:8px}
 
 <header>
 <h1>Ronda Control</h1>
-<small>Control de vigilancia · V12</small>
+<small>Control de vigilancia · V13</small>
 </header>
 
 <section id="login">
@@ -73,22 +74,32 @@ label{display:block;margin-top:8px}
 
 <div class="admin-card">
 <h3>Conexión con Google Drive</h3>
-<p>Conecta la cuenta de Google que se utilizará para almacenar los respaldos de Ronda Control.</p>
-<p><small>Esta conexión autoriza el acceso a los archivos que cree la aplicación. La conexión por sí sola todavía no ejecuta respaldos automáticos.</small></p>
-<button id="connectDrive" class="admin-button">CONECTAR GOOGLE DRIVE</button>
+<p>Cuenta de Google autorizada para almacenar los respaldos de Ronda Control.</p>
+<p><small>La conexión está autorizada. Puedes ejecutar un respaldo manual cuando lo necesites.</small></p>
+<button id="connectDrive" class="admin-button">CONECTAR O REAUTORIZAR GOOGLE DRIVE</button>
 <div id="driveStatus" role="status" aria-live="polite"></div>
 </div>
 
 <div class="admin-card">
-<h3>Próxima implementación</h3>
-<p>Después de verificar la conexión, configuraremos:</p>
+<h3>Respaldos de seguridad</h3>
+<p>Genera una copia de seguridad de los datos y evidencias de Ronda Control y envíala a Google Drive.</p>
+<p><small>El respaldo se ejecuta cuando presionas el botón. No hay todavía una programación automática diaria.</small></p>
+<button id="backupNow" class="backup-button">CREAR RESPALDO AHORA</button>
+<div id="backupStatus" class="backup-status" role="status" aria-live="polite">
+No se ha ejecutado ningún respaldo desde esta pantalla.
+</div>
+</div>
+
+<div class="admin-card">
+<h3>Información importante</h3>
 <ul>
-<li>Respaldo de la base de datos.</li>
-<li>Respaldo de fotografías y evidencias.</li>
-<li>Organización por empresa y año.</li>
-<li>Historial de respaldos sin sobrescribir los anteriores.</li>
-<li>Proceso de restauración.</li>
+<li>El respaldo incluye las tablas operativas configuradas en el servicio.</li>
+<li>También intenta copiar las fotografías y evidencias del almacenamiento.</li>
+<li>Los archivos se organizan en Google Drive por empresa y año.</li>
+<li>Los respaldos anteriores no se deben sobrescribir.</li>
+<li>La restauración se configurará en una etapa posterior.</li>
 </ul>
+<p class="tab-note">Esta función no sustituye una copia integral del proyecto Supabase. La estructura de la base de datos, usuarios de autenticación, políticas y funciones requieren respaldos adicionales.</p>
 </div>
 
 <button id="outA" class="danger">Cerrar sesión</button>
@@ -284,7 +295,6 @@ function ui(){
  for(const id of ['save','nov','scan'])$(id).disabled=!g||!turn||working;
  $('sync').disabled=!g||syncing||working;
  $('outG').disabled=!!turn||working||syncing;
- $('status').textContent=turn?'Turno activo':'Sin turno activo';
 }
 
 async function remote(r){
@@ -418,7 +428,8 @@ async function show(p){
  if(p.rol==='administrador_general'){
   $('admin').hidden=false;
   $('adminWelcome').textContent='Bienvenido, '+p.nombre;
-  $('driveStatus').textContent='La conexión con Google Drive está pendiente de verificación.';
+  $('driveStatus').textContent='Google Drive autorizado. Puedes ejecutar un respaldo manual.';
+  $('backupStatus').textContent='Listo para crear un respaldo.';
   msg('Sesión de administrador general iniciada.');
  }
  else if(p.rol==='supervisor'){
@@ -461,6 +472,7 @@ async function logout(){
  $('plist').replaceChildren();
  $('reportResults').replaceChildren();
  $('driveStatus').textContent='';
+ $('backupStatus').textContent='No se ha ejecutado ningún respaldo desde esta pantalla.';
  $('printRounds').disabled=false;
  $('printReport').disabled=true;
  msg('Sesión cerrada.');
@@ -545,6 +557,74 @@ $('connectDrive').onclick=()=>action(async()=>{
 
  $('driveStatus').textContent='Redirigiendo a Google para autorizar...';
  window.location.assign(data.authorization_url);
+});
+
+// CREAR RESPALDO MANUAL EN GOOGLE DRIVE
+$('backupNow').onclick=()=>action(async()=>{
+ if(!profile||profile.rol!=='administrador_general'){
+  throw Error('Solo el administrador general puede crear respaldos.');
+ }
+
+ if(!confirm('¿Deseas iniciar ahora un respaldo de la base de datos y las evidencias en Google Drive?'))return;
+
+ const {data:{session},error}=await sb.auth.getSession();
+ if(error)throw error;
+
+ if(!session?.access_token){
+  throw Error('La sesión expiró. Inicia sesión nuevamente.');
+ }
+
+ const button=$('backupNow');
+ const status=$('backupStatus');
+
+ button.disabled=true;
+ button.textContent='GENERANDO RESPALDO...';
+ status.textContent='Conectando con Google Drive.\nEl proceso puede tardar varios minutos. No cierres esta página.';
+
+ try{
+  const response=await fetch(url+'/functions/v1/google-drive-backup',{
+   method:'POST',
+   headers:{
+    'Content-Type':'application/json',
+    'apikey':key,
+    'Authorization':'Bearer '+session.access_token
+   },
+   body:JSON.stringify({})
+  });
+
+  let data={};
+  try{
+   data=await response.json();
+  }catch(e){
+   throw Error('El servidor devolvió una respuesta inválida.');
+  }
+
+  if(!response.ok||!data.success){
+   throw Error(data.error||data.message||'No se pudo completar el respaldo.');
+  }
+
+  const counts=data.tables||{};
+  let result='RESPALDO COMPLETADO CORRECTAMENTE\n\n';
+
+  result+='Archivo de base de datos: '+(data.database_file||data.drive_file_name||'No informado')+'\n\n';
+  result+='TABLAS RESPALDADAS:\n';
+
+  for(const [table,count] of Object.entries(counts)){
+   result+=table+': '+count+' registros\n';
+  }
+
+  result+='\nFotografías y evidencias respaldadas: '+(data.evidence_files??data.files_backed_up??0)+'\n';
+  result+='Identificador del respaldo: '+(data.backup_id||'No informado')+'\n';
+  result+='\nRevisa Google Drive para verificar los archivos generados.';
+
+  status.textContent=result;
+  $('driveStatus').textContent='Google Drive autorizado. Último respaldo ejecutado correctamente.';
+  msg('Respaldo completado correctamente.');
+
+ }finally{
+  button.disabled=false;
+  button.textContent='CREAR RESPALDO AHORA';
+ }
 });
 
 // NAVEGACIÓN DEL SUPERVISOR
