@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ronda Control V13</title>
+<title>Ronda Control V14</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -40,6 +40,13 @@ label{display:block;margin-top:8px}
 .admin-button{background:#176b45!important;color:white!important;font-weight:bold}
 .backup-button{background:#087b48!important;color:white!important;font-size:18px!important;font-weight:800!important;padding:16px!important}
 .backup-status{background:#eef6fb;border:1px solid #cbd8e2;border-radius:8px;padding:12px;margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.backup-item{border:1px solid #ccd6df;border-radius:9px;padding:12px;margin:10px 0;overflow-wrap:anywhere}
+.backup-item p{margin:6px 0}
+.backup-success{color:#176b45;font-weight:800}
+.backup-error{color:#a12c32;font-weight:800}
+.backup-pending{color:#946200;font-weight:800}
+.backup-file{display:inline-block;color:#075b9a;font-weight:700;margin-top:7px}
+.backup-tables{background:#f2f6f9;padding:9px;border-radius:7px;margin-top:8px;font-size:14px;white-space:pre-wrap}
 @media print{
  body>*{display:none!important}
  body>#print:not([hidden]){display:block!important;max-width:none;margin:0;padding:8mm;color:#000;background:#fff}
@@ -57,7 +64,7 @@ label{display:block;margin-top:8px}
 
 <header>
 <h1>Ronda Control</h1>
-<small>Control de vigilancia · V13</small>
+<small>Control de vigilancia · V14</small>
 </header>
 
 <section id="login">
@@ -88,6 +95,17 @@ label{display:block;margin-top:8px}
 <div id="backupStatus" class="backup-status" role="status" aria-live="polite">
 No se ha ejecutado ningún respaldo desde esta pantalla.
 </div>
+</div>
+
+<!-- NUEVO HISTORIAL DE RESPALDOS -->
+<div class="admin-card">
+<h3>Historial de respaldos</h3>
+<p>Consulta las últimas 50 copias de seguridad registradas en Ronda Control.</p>
+<button id="refreshBackupHistory" class="admin-button">ACTUALIZAR HISTORIAL</button>
+<div id="backupHistoryStatus" class="backup-status" role="status" aria-live="polite">
+Pulsa actualizar historial para consultar las copias guardadas.
+</div>
+<div id="backupHistoryList"></div>
 </div>
 
 <div class="admin-card">
@@ -414,6 +432,165 @@ function closeCam(){
  $('closeCam').hidden=true;
 }
 
+// FORMATO DE FECHA PARA EL HISTORIAL
+function formatBackupDate(value){
+ if(!value)return 'Fecha no disponible';
+ const date=new Date(value);
+ if(Number.isNaN(date.getTime()))return 'Fecha no disponible';
+ return date.toLocaleString('es-CO',{
+  year:'numeric',month:'2-digit',day:'2-digit',
+  hour:'2-digit',minute:'2-digit',second:'2-digit'
+ });
+}
+
+function backupStatusText(status){
+ const value=String(status||'').toLowerCase();
+ if(value==='success'||value==='completed'||value==='completado')
+  return 'COMPLETADO';
+ if(value==='error'||value==='failed'||value==='fallido')
+  return 'ERROR';
+ if(value==='pending'||value==='processing'||value==='en_proceso')
+  return 'EN PROCESO';
+ return status||'ESTADO NO INFORMADO';
+}
+
+function backupStatusClass(status){
+ const value=String(status||'').toLowerCase();
+ if(value==='success'||value==='completed'||value==='completado')
+  return 'backup-success';
+ if(value==='error'||value==='failed'||value==='fallido')
+  return 'backup-error';
+ return 'backup-pending';
+}
+
+// CONSULTAR HISTORIAL DE GOOGLE DRIVE
+async function loadBackupHistory(){
+ const status=$('backupHistoryStatus');
+ const root=$('backupHistoryList');
+ const button=$('refreshBackupHistory');
+
+ if(!profile||profile.rol!=='administrador_general'){
+  throw Error('Solo el administrador general puede consultar los respaldos.');
+ }
+
+ const {data:{session},error:sessionError}=await sb.auth.getSession();
+ if(sessionError)throw sessionError;
+
+ if(!session?.access_token){
+  throw Error('La sesión expiró. Inicia sesión nuevamente.');
+ }
+
+ button.disabled=true;
+ button.textContent='CONSULTANDO...';
+ status.textContent='Consultando el historial de respaldos...';
+ root.replaceChildren();
+
+ try{
+  const response=await fetch(url+'/functions/v1/google-drive-backup-history',{
+   method:'POST',
+   headers:{
+    'Content-Type':'application/json',
+    'apikey':key,
+    'Authorization':'Bearer '+session.access_token
+   },
+   body:JSON.stringify({})
+  });
+
+  let data={};
+  try{
+   data=await response.json();
+  }catch(e){
+   throw Error('El servidor devolvió una respuesta inválida.');
+  }
+
+  if(!response.ok||!data.success){
+   throw Error(data.error||'No se pudo consultar el historial.');
+  }
+
+  const backups=Array.isArray(data.backups)?data.backups:[];
+
+  if(!backups.length){
+   status.textContent='No hay respaldos registrados todavía.';
+   root.replaceChildren(el('p','Cuando ejecutes un respaldo, aparecerá aquí.'));
+   return;
+  }
+
+  status.textContent='Historial actualizado correctamente. Respaldos encontrados: '+backups.length+'.';
+
+  for(const backup of backups){
+   const card=el('div');
+   card.className='backup-item';
+
+   const heading=el('strong','RESPALDO · '+backupStatusText(backup.status));
+   heading.className=backupStatusClass(backup.status);
+   card.append(heading);
+
+   card.append(
+    el('p','Fecha: '+formatBackupDate(backup.backup_date||backup.created_at)),
+    el('p','Tipo: '+(backup.backup_type||'No informado')),
+    el('p','Fotografías y archivos respaldados: '+(backup.files_backed_up??0))
+   );
+
+   if(backup.drive_file_name){
+    card.append(el('p','Archivo: '+backup.drive_file_name));
+   }
+
+   if(backup.drive_file_id){
+    const link=el('a','ABRIR ARCHIVO EN GOOGLE DRIVE');
+    link.href='https://drive.google.com/file/d/'+encodeURIComponent(backup.drive_file_id)+'/view';
+    link.target='_blank';
+    link.rel='noopener noreferrer';
+    link.className='backup-file';
+    card.append(link);
+   }
+
+   if(backup.tables_backed_up){
+    const tableTitle=el('strong','Tablas respaldadas:');
+    card.append(tableTitle);
+
+    let tableText='';
+    const tables=backup.tables_backed_up;
+
+    if(Array.isArray(tables)){
+     tableText=tables.map(item=>{
+      if(typeof item==='string')return item;
+      if(item&&typeof item==='object'){
+       return Object.entries(item).map(([k,v])=>k+': '+v).join(' · ');
+      }
+      return String(item);
+     }).join('\n');
+    }else if(typeof tables==='object'){
+     tableText=Object.entries(tables).map(([name,value])=>{
+      if(typeof value==='number')return name+': '+value+' registros';
+      if(value&&typeof value==='object'&&'count'in value)
+       return name+': '+value.count+' registros';
+      return name+': '+JSON.stringify(value);
+     }).join('\n');
+    }else{
+     tableText=String(tables);
+    }
+
+    card.append(el('div',tableText||'Información no disponible'));
+    card.lastChild.className='backup-tables';
+   }
+
+   if(backup.error_message){
+    const errorText=el('p','Detalle del error: '+backup.error_message);
+    errorText.className='backup-error';
+    card.append(errorText);
+   }
+
+   root.append(card);
+  }
+
+ }finally{
+  button.disabled=false;
+  button.textContent='ACTUALIZAR HISTORIAL';
+ }
+}
+
+$('refreshBackupHistory').onclick=()=>action(loadBackupHistory);
+
 // INICIO DE SESIÓN Y PERFILES
 async function show(p){
  if(!p.activo)throw Error('Usuario inactivo');
@@ -430,7 +607,15 @@ async function show(p){
   $('adminWelcome').textContent='Bienvenido, '+p.nombre;
   $('driveStatus').textContent='Google Drive autorizado. Puedes ejecutar un respaldo manual.';
   $('backupStatus').textContent='Listo para crear un respaldo.';
+  $('backupHistoryStatus').textContent='Consultando el historial de respaldos...';
   msg('Sesión de administrador general iniciada.');
+
+  // Carga automáticamente el historial al ingresar.
+  try{
+   await loadBackupHistory();
+  }catch(e){
+   $('backupHistoryStatus').textContent='No se pudo cargar el historial: '+e.message;
+  }
  }
  else if(p.rol==='supervisor'){
   $('super').hidden=false;
@@ -473,6 +658,8 @@ async function logout(){
  $('reportResults').replaceChildren();
  $('driveStatus').textContent='';
  $('backupStatus').textContent='No se ha ejecutado ningún respaldo desde esta pantalla.';
+ $('backupHistoryStatus').textContent='Pulsa actualizar historial para consultar las copias guardadas.';
+ $('backupHistoryList').replaceChildren();
  $('printRounds').disabled=false;
  $('printReport').disabled=true;
  msg('Sesión cerrada.');
@@ -620,6 +807,13 @@ $('backupNow').onclick=()=>action(async()=>{
   status.textContent=result;
   $('driveStatus').textContent='Google Drive autorizado. Último respaldo ejecutado correctamente.';
   msg('Respaldo completado correctamente.');
+
+  // Actualiza el historial después de crear un respaldo.
+  try{
+   await loadBackupHistory();
+  }catch(historyError){
+   $('backupHistoryStatus').textContent='El respaldo se completó, pero no se pudo actualizar el historial: '+historyError.message;
+  }
 
  }finally{
   button.disabled=false;
