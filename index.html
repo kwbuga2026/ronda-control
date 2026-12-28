@@ -97,6 +97,7 @@ label{display:block;margin-top:8px}
 <label>Nombre<input id="supervisorName" autocomplete="off" maxlength="120"></label>
 <label>Código de acceso<input id="supervisorCode" autocomplete="off" maxlength="30"></label>
 <label>Contraseña (mínimo 8 caracteres)<input id="supervisorPassword" type="password" autocomplete="new-password"></label>
+<label>Sede asignada<select id="supervisorSite"><option value="">Cargando sedes...</option></select></label>
 <button id="createSupervisor" class="admin-button" type="button">CREAR SUPERVISOR</button>
 <div id="supervisorStatus" role="status" aria-live="polite"></div>
 </div>
@@ -821,24 +822,37 @@ async function loadSupervisors(){
   throw Error('Solo el administrador general puede administrar supervisores.');
  const root=$('supervisorList');
  root.replaceChildren(el('p','Consultando supervisores...'));
+ const activeSites=await check(sb.from('sedes').select('id,nombre')
+  .eq('activa',true).order('nombre'));
+ const createSite=$('supervisorSite');
+ createSite.replaceChildren(new Option('Selecciona una sede',''));
+ activeSites.forEach(site=>createSite.add(new Option(site.nombre,site.id)));
  const d=await service('listar_supervisores');
  root.replaceChildren();
  for(const s of d.supervisores||[]){
   const card=el('div');
   card.className='record';
+  const siteName=activeSites.find(site=>site.id===s.sede_id)?.nombre||'Sede no asignada';
   card.append(
    el('strong',s.nombre+' · '+s.codigo),
+   el('p','Sede: '+siteName),
    el('p',s.activo?'Acceso activo':'Acceso inactivo')
   );
-  const edit=el('button','Editar datos / contraseña');
+  const editSite=el('select');
+  editSite.add(new Option('Selecciona una sede',''));
+  activeSites.forEach(site=>editSite.add(new Option(site.nombre,site.id)));
+  editSite.value=s.sede_id||'';
+  const edit=el('button','Editar datos / sede / contraseña');
   edit.onclick=()=>action(async()=>{
    const nombre=prompt('Nombre del supervisor:',s.nombre);
    if(nombre===null)return;
    const codigo=prompt('Código de acceso:',s.codigo);
    if(codigo===null)return;
+   const sede_id=editSite.value;
+   if(!sede_id)throw Error('Selecciona la sede que tendrá asignada este supervisor.');
    const password=prompt('Nueva contraseña (dejar vacío para conservar):','');
    if(password===null)return;
-   await service('actualizar_supervisor',{id:s.id,nombre,codigo,password});
+   await service('actualizar_supervisor',{id:s.id,nombre,codigo,sede_id,password});
    $('supervisorStatus').textContent='Supervisor actualizado correctamente.';
    await loadSupervisors();
   });
@@ -852,7 +866,7 @@ async function loadSupervisors(){
    $('supervisorStatus').textContent='Estado del supervisor actualizado.';
    await loadSupervisors();
   });
-  card.append(edit,toggle);
+  card.append(el('label','Cambiar sede asignada'),editSite,edit,toggle);
   root.append(card);
  }
  if(!(d.supervisores||[]).length)root.append(el('p','Todavía no hay supervisores creados.'));
@@ -865,12 +879,14 @@ $('createSupervisor').onclick=()=>action(async()=>{
  const nombre=$('supervisorName').value.trim();
  const codigo=$('supervisorCode').value.trim().toUpperCase();
  const password=$('supervisorPassword').value;
- if(!nombre||!codigo||password.length<8)
-  throw Error('Completa nombre, código y contraseña de mínimo 8 caracteres.');
- await service('crear_supervisor',{nombre,codigo,password});
+ const sede_id=$('supervisorSite').value;
+ if(!nombre||!codigo||password.length<8||!sede_id)
+  throw Error('Completa nombre, código, contraseña y sede asignada.');
+ await service('crear_supervisor',{nombre,codigo,password,sede_id});
  $('supervisorName').value='';
  $('supervisorCode').value='';
  $('supervisorPassword').value='';
+ $('supervisorSite').value='';
  $('supervisorStatus').textContent='Supervisor creado correctamente.';
  await loadSupervisors();
 });
