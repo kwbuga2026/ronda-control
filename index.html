@@ -726,17 +726,31 @@ async function show(p){
 
 async function logout(){
  if(syncing||turn)return;
+
+ // No cerrar localmente si el servidor no confirma la liberación.
+ // Así evitamos mostrar "Sesión cerrada" mientras el bloqueo sigue activo.
+ if(profile?.rol==='vigilante'&&vigilanteAutorizado){
+  if(!navigator.onLine){
+   msg('No hay conexión. Conéctate a internet para liberar la sesión y cerrar.');
+   return;
+  }
+  try{
+   const resultado=await service('cerrar_sesion');
+   if(resultado?.liberada!==true){
+    throw Error('El servidor no confirmó la liberación de esta sesión.');
+   }
+  }catch(e){
+   msg('No se pudo liberar la sesión en el servidor: '+(e.message||'Error desconocido')+'. Intenta nuevamente.');
+   return;
+  }
+ }
+
  clearInterval(timer);timer=null;
  clearInterval(heartbeatTimer);heartbeatTimer=null;
  closeCam();
- try{
-  if(profile?.rol==='vigilante'&&vigilanteAutorizado&&navigator.onLine){
-   try{await service('cerrar_sesion');}catch(e){msg('No se pudo confirmar el cierre en el servidor; la sesión local se cerrará.');}
-  }
- }finally{
-  vigilanteAutorizado=false;
-  await sb.auth.signOut();
- }
+ vigilanteAutorizado=false;
+ await sb.auth.signOut();
+
  user=profile=null;
  turn=null;
  lastRounds=[];lastRoundsUsers=[];lastRoundsSites=[];
@@ -759,7 +773,7 @@ async function logout(){
  $('supervisorStatus').textContent='';
  $('printRounds').disabled=false;
  $('printReport').disabled=true;
- msg('Sesión cerrada.');
+ msg('Sesión cerrada. El acceso quedó liberado.');
 }
 
 // LOGIN: SUPERVISOR Y ADMINISTRADOR GENERAL
