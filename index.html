@@ -7,6 +7,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.9/html5-qrcode.min.js"></script>
 <style>
 *{box-sizing:border-box}
 body{font:16px system-ui,sans-serif;background:#eef2f6;color:#172b40;max-width:760px;margin:auto;padding:16px}
@@ -30,6 +31,8 @@ header small{color:white}
 @media(max-width:420px){.tab-nav button{font-size:12px;padding:10px 3px}}
 #msg{white-space:pre-wrap}
 video,img{width:100%;max-width:400px}
+#reader{width:100%;max-width:400px;margin:8px 0}
+#reader video{width:100%;max-width:400px;border-radius:8px}
 label{display:block;margin-top:8px}
 [hidden]{display:none!important}
 .action-button{background:#176b45!important;color:white!important;font-weight:bold}
@@ -213,7 +216,7 @@ Pulsa actualizar historial para consultar las copias guardadas.
 <h2>Punto de control</h2>
 <label>Código QR<input id="point"></label>
 <button id="scan">Escanear QR</button>
-<video id="video" playsinline muted hidden></video>
+<div id="reader" hidden aria-label="Lector de códigos QR"></div>
 <button id="closeCam" hidden>Cerrar cámara</button>
 <label>Foto obligatoria<input id="photo" type="file" accept="image/*" capture="environment"></label>
 <label>Observaciones<textarea id="note"></textarea></label>
@@ -245,7 +248,7 @@ const key='sb_publishable_En8X0zS3FHl4UKtUtnI4rg_9OstaNOF';
 const sb=window.supabase.createClient(url,key);
 
 let user=null,profile=null,siteName='',db=null,turn=null;
-let sites=[],timer=null,stream=null,scanTimer=null,camVersion=0;
+let sites=[],timer=null,qrScanner=null,camVersion=0;
 let working=false,syncing=false,gpsBusy=false;
 let lastRounds=[],lastRoundsUsers=[],lastRoundsSites=[];
 let reportRows=[],reportRounds=[],reportUsers=[],reportSites=[],reportPoints=[];
@@ -438,12 +441,17 @@ function begin(){
 
 function closeCam(){
  camVersion++;
- clearInterval(scanTimer);
- stream?.getTracks().forEach(t=>t.stop());
- stream=null;
- $('video').srcObject=null;
- $('video').hidden=true;
+ const scanner=qrScanner;
+ qrScanner=null;
+ $('reader').hidden=true;
  $('closeCam').hidden=true;
+ if(scanner){
+  scanner.stop()
+   .catch(()=>{})
+   .finally(()=>{
+    try{scanner.clear();}catch(e){}
+   });
+ }
 }
 
 // FORMATO DE FECHA PARA EL HISTORIAL
@@ -1551,48 +1559,72 @@ $('sync').onclick=sync;
 $('closeCam').onclick=closeCam;
 
 $('scan').onclick=async()=>{
+ if(!turn)return;
  closeCam();
- const v=camVersion;
+ const version=camVersion;
 
  try{
-  if(!('BarcodeDetector'in window))
-   throw Error('Escribe el código manualmente: este navegador no lee QR');
+  if(!window.Html5Qrcode||!window.Html5QrcodeSupportedFormats){
+   throw Error('No se pudo cargar el lector QR. Verifica la conexión a internet y vuelve a intentarlo.');
+  }
 
-  const detector=new BarcodeDetector({formats:['qr_code']});
-  const s=await navigator.mediaDevices.getUserMedia({
-   video:{facingMode:'environment'}
+  if(!navigator.mediaDevices?.getUserMedia){
+   throw Error('Este navegador no permite acceder a la cámara. Abre Ronda Control desde su dirección HTTPS.');
+  }
+
+  $('reader').replaceChildren();
+  $('reader').hidden=false;
+  $('closeCam').hidden=false;
+  msg('Solicitando permiso para usar la cámara...');
+
+  const scanner=new Html5Qrcode('reader',{
+   formatsToSupport:[Html5QrcodeSupportedFormats.QR_CODE],
+   verbose:false
   });
+  qrScanner=scanner;
 
-  if(v!==camVersion||!turn){
-   s.getTracks().forEach(t=>t.stop());
+  await scanner.start(
+   {facingMode:'environment'},
+   {fps:10,qrbox:(width,height)=>{
+    const size=Math.floor(Math.min(width,height)*0.72);
+    return {width:size,height:size};
+   }},
+   decodedText=>{
+    if(version!==camVersion||!turn||qrScanner!==scanner)return;
+    $('point').value=String(decodedText||'').trim();
+    closeCam();
+    msg('QR leído correctamente. Adjunta la fotografía y guarda el punto.');
+   },
+   ()=>{}
+  );
+
+  if(version!==camVersion||!turn||qrScanner!==scanner){
+   try{await scanner.stop();}catch(e){}
+   try{scanner.clear();}catch(e){}
    return;
   }
 
-  stream=s;
-  $('video').srcObject=s;
-  $('video').hidden=$('closeCam').hidden=false;
-  await $('video').play();
-
-  let busy=false;
-  scanTimer=setInterval(async()=>{
-   if(busy)return;
-   busy=true;
-   try{
-    const codes=await detector.detect($('video'));
-    if(codes.length){
-     $('point').value=codes[0].rawValue;
-     closeCam();
-     msg('QR leído.');
-    }
-   }catch(e){
-    closeCam();
-    msg(e.message);
-   }finally{busy=false;}
-  },500);
+  msg('Cámara activa. Enfoca el código QR dentro del recuadro.');
 
  }catch(e){
-  closeCam();
-  msg(e.message);
+  if(version===camVersion){
+   const scanner=qrScanner;
+   qrScanner=null;
+   $('reader').hidden=true;
+   $('closeCam').hidden=true;
+   if(scanner){
+    try{await scanner.stop();}catch(stopError){}
+    try{scanner.clear();}catch(clearError){}
+   }
+   const detail=String(e?.message||e);
+   if(/permission|notallowed|denied/i.test(detail)){
+    msg('No se concedió permiso para usar la cámara. Autoriza la cámara para este sitio en los ajustes del navegador y vuelve a intentarlo.');
+   }else if(/notfound|devicesnotfound/i.test(detail)){
+    msg('No se encontró una cámara disponible en este dispositivo.');
+   }else{
+    msg('No se pudo iniciar el lector QR: '+detail);
+   }
+  }
  }
 };
 
