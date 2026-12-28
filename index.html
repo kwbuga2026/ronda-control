@@ -7,7 +7,6 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="https://unpkg.com/html5-qrcode@2.3.9/html5-qrcode.min.js"></script>
 <style>
 *{box-sizing:border-box}
 body{font:16px system-ui,sans-serif;background:#eef2f6;color:#172b40;max-width:760px;margin:auto;padding:16px}
@@ -31,8 +30,6 @@ header small{color:white}
 @media(max-width:420px){.tab-nav button{font-size:12px;padding:10px 3px}}
 #msg{white-space:pre-wrap}
 video,img{width:100%;max-width:400px}
-#reader{width:100%;max-width:400px;margin:8px 0}
-#reader video{width:100%;max-width:400px;border-radius:8px}
 label{display:block;margin-top:8px}
 [hidden]{display:none!important}
 .action-button{background:#176b45!important;color:white!important;font-weight:bold}
@@ -216,7 +213,7 @@ Pulsa actualizar historial para consultar las copias guardadas.
 <h2>Punto de control</h2>
 <label>Código QR<input id="point"></label>
 <button id="scan">Escanear QR</button>
-<div id="reader" hidden aria-label="Lector de códigos QR"></div>
+<video id="video" playsinline muted hidden></video>
 <button id="closeCam" hidden>Cerrar cámara</button>
 <label>Foto obligatoria<input id="photo" type="file" accept="image/*" capture="environment"></label>
 <label>Observaciones<textarea id="note"></textarea></label>
@@ -248,8 +245,9 @@ const key='sb_publishable_En8X0zS3FHl4UKtUtnI4rg_9OstaNOF';
 const sb=window.supabase.createClient(url,key);
 
 let user=null,profile=null,siteName='',db=null,turn=null;
-let sites=[],timer=null,qrScanner=null,camVersion=0;
+let sites=[],timer=null,stream=null,scanTimer=null,camVersion=0;
 let working=false,syncing=false,gpsBusy=false;
+let vigilanteAutorizado=false,heartbeatTimer=null,sessionInvalidating=false;
 let lastRounds=[],lastRoundsUsers=[],lastRoundsSites=[];
 let reportRows=[],reportRounds=[],reportUsers=[],reportSites=[],reportPoints=[];
 
@@ -267,8 +265,14 @@ async function service(accion,payload={}){
  const r=await fetch(url+'/functions/v1/smart-service',{
   method:'POST',headers:h,body:JSON.stringify({accion,...payload})
  });
- const d=await r.json();
- if(!r.ok)throw Error(d.error||'Error del servicio');
+ let d={};
+ try{d=await r.json();}catch(e){d={};}
+ if(!r.ok){
+  const error=Error(d.error||'Error del servicio');
+  error.status=r.status;
+  error.code=d.codigo||null;
+  throw error;
+ }
  return d;
 }
 
@@ -324,7 +328,7 @@ async function enqueue(type,extra={}){
 }
 
 function ui(){
- const g=!!user&&profile?.rol==='vigilante';
+ const g=!!user&&profile?.rol==='vigilante'&&vigilanteAutorizado;
  $('start').disabled=!g||!!turn||working;
  $('stop').disabled=!g||!turn||working;
  for(const id of ['save','nov','scan'])$(id).disabled=!g||!turn||working;
@@ -333,6 +337,7 @@ function ui(){
 }
 
 async function remote(r){
+ if(!vigilanteAutorizado)throw Error('La sesión del vigilante no está autorizada.');
  if(r.owner!==user.id||r.site!==profile.sede_id)
   throw Error('La sede o el usuario cambió. Consulta al supervisor.');
 
@@ -382,9 +387,12 @@ async function remote(r){
 }
 
 async function sync(){
- if(syncing||!user||profile?.rol!=='vigilante')return;
+ if(syncing||!user||profile?.rol!=='vigilante'||!vigilanteAutorizado)return;
  syncing=true;ui();
  try{
+  if(!navigator.onLine)throw Error('Sin conexión. Los registros permanecen guardados en este dispositivo.');
+  await renovarSesionVigilante();
+  if(!vigilanteAutorizado)return;
   const rows=await mine();
   for(const r of rows.filter(x=>!x.synced)){
    if(!navigator.onLine)throw Error('Sin conexión');
@@ -397,6 +405,51 @@ async function sync(){
  }finally{
   syncing=false;ui();
  }
+}
+
+function detenerSesionVigilante(){
+ clearInterval(timer);timer=null;
+ clearInterval(heartbeatTimer);heartbeatTimer=null;
+ closeCam();
+ vigilanteAutorizado=false;
+ turn=null;
+ ui();
+}
+
+async function invalidarSesionVigilante(mensaje){
+ if(sessionInvalidating)return;
+ sessionInvalidating=true;
+ detenerSesionVigilante();
+ try{await sb.auth.signOut();}catch(e){}
+ user=profile=null;
+ $('guard').hidden=true;
+ $('login').hidden=false;
+ msg(mensaje||'Esta sesión ya no está autorizada. Inicia sesión nuevamente.');
+ sessionInvalidating=false;
+}
+
+async function renovarSesionVigilante(){
+ if(!user||profile?.rol!=='vigilante')return true;
+ if(!navigator.onLine)throw Error('Sin conexión. Se conservarán los registros pendientes en este dispositivo.');
+ try{
+  await service('renovar_sesion');
+  vigilanteAutorizado=true;
+  ui();
+  return true;
+ }catch(e){
+  if(e.code==='SESION_NO_AUTORIZADA'||e.status===409){
+   await invalidarSesionVigilante('Tu sesión de vigilante ya no está autorizada. Otro dispositivo pudo haber tomado el acceso o venció el tiempo de sesión.');
+   return false;
+  }
+  throw e;
+ }
+}
+
+function iniciarHeartbeatVigilante(){
+ clearInterval(heartbeatTimer);
+ heartbeatTimer=setInterval(()=>{
+  renovarSesionVigilante().catch(e=>msg('No se pudo renovar la sesión. Verifica la conexión; los registros locales se conservarán.'));
+ },60000);
 }
 
 async function action(fn){
@@ -419,7 +472,7 @@ function gpsPos(){
 }
 
 async function gps(){
- if(!turn||gpsBusy||working)return;
+ if(!turn||gpsBusy||working||!vigilanteAutorizado)return;
  const t=turn;gpsBusy=true;
  try{
   const pos=await gpsPos();
@@ -441,17 +494,12 @@ function begin(){
 
 function closeCam(){
  camVersion++;
- const scanner=qrScanner;
- qrScanner=null;
- $('reader').hidden=true;
+ clearInterval(scanTimer);
+ stream?.getTracks().forEach(t=>t.stop());
+ stream=null;
+ $('video').srcObject=null;
+ $('video').hidden=true;
  $('closeCam').hidden=true;
- if(scanner){
-  scanner.stop()
-   .catch(()=>{})
-   .finally(()=>{
-    try{scanner.clear();}catch(e){}
-   });
- }
 }
 
 // FORMATO DE FECHA PARA EL HISTORIAL
@@ -619,6 +667,17 @@ async function show(p){
  await ready();
  profile=p;
  user={id:p.id};
+ if(p.rol==='vigilante'){
+  vigilanteAutorizado=false;
+  await renovarSesionVigilante();
+  if(!vigilanteAutorizado)throw Error('Este dispositivo no tiene autorización para iniciar la ronda.');
+  iniciarHeartbeatVigilante();
+ }else{
+  vigilanteAutorizado=false;
+  clearInterval(heartbeatTimer);heartbeatTimer=null;
+ }
+ profile=p;
+ user={id:p.id};
  $('login').hidden=true;
  $('admin').hidden=true;
  $('super').hidden=true;
@@ -667,9 +726,17 @@ async function show(p){
 
 async function logout(){
  if(syncing||turn)return;
- await sb.auth.signOut();
- clearInterval(timer);
+ clearInterval(timer);timer=null;
+ clearInterval(heartbeatTimer);heartbeatTimer=null;
  closeCam();
+ try{
+  if(profile?.rol==='vigilante'&&vigilanteAutorizado&&navigator.onLine){
+   try{await service('cerrar_sesion');}catch(e){msg('No se pudo confirmar el cierre en el servidor; la sesión local se cerrará.');}
+  }
+ }finally{
+  vigilanteAutorizado=false;
+  await sb.auth.signOut();
+ }
  user=profile=null;
  turn=null;
  lastRounds=[];lastRoundsUsers=[];lastRoundsSites=[];
@@ -1559,72 +1626,48 @@ $('sync').onclick=sync;
 $('closeCam').onclick=closeCam;
 
 $('scan').onclick=async()=>{
- if(!turn)return;
  closeCam();
- const version=camVersion;
+ const v=camVersion;
 
  try{
-  if(!window.Html5Qrcode||!window.Html5QrcodeSupportedFormats){
-   throw Error('No se pudo cargar el lector QR. Verifica la conexión a internet y vuelve a intentarlo.');
-  }
+  if(!('BarcodeDetector'in window))
+   throw Error('Escribe el código manualmente: este navegador no lee QR');
 
-  if(!navigator.mediaDevices?.getUserMedia){
-   throw Error('Este navegador no permite acceder a la cámara. Abre Ronda Control desde su dirección HTTPS.');
-  }
-
-  $('reader').replaceChildren();
-  $('reader').hidden=false;
-  $('closeCam').hidden=false;
-  msg('Solicitando permiso para usar la cámara...');
-
-  const scanner=new Html5Qrcode('reader',{
-   formatsToSupport:[Html5QrcodeSupportedFormats.QR_CODE],
-   verbose:false
+  const detector=new BarcodeDetector({formats:['qr_code']});
+  const s=await navigator.mediaDevices.getUserMedia({
+   video:{facingMode:'environment'}
   });
-  qrScanner=scanner;
 
-  await scanner.start(
-   {facingMode:'environment'},
-   {fps:10,qrbox:(width,height)=>{
-    const size=Math.floor(Math.min(width,height)*0.72);
-    return {width:size,height:size};
-   }},
-   decodedText=>{
-    if(version!==camVersion||!turn||qrScanner!==scanner)return;
-    $('point').value=String(decodedText||'').trim();
-    closeCam();
-    msg('QR leído correctamente. Adjunta la fotografía y guarda el punto.');
-   },
-   ()=>{}
-  );
-
-  if(version!==camVersion||!turn||qrScanner!==scanner){
-   try{await scanner.stop();}catch(e){}
-   try{scanner.clear();}catch(e){}
+  if(v!==camVersion||!turn){
+   s.getTracks().forEach(t=>t.stop());
    return;
   }
 
-  msg('Cámara activa. Enfoca el código QR dentro del recuadro.');
+  stream=s;
+  $('video').srcObject=s;
+  $('video').hidden=$('closeCam').hidden=false;
+  await $('video').play();
+
+  let busy=false;
+  scanTimer=setInterval(async()=>{
+   if(busy)return;
+   busy=true;
+   try{
+    const codes=await detector.detect($('video'));
+    if(codes.length){
+     $('point').value=codes[0].rawValue;
+     closeCam();
+     msg('QR leído.');
+    }
+   }catch(e){
+    closeCam();
+    msg(e.message);
+   }finally{busy=false;}
+  },500);
 
  }catch(e){
-  if(version===camVersion){
-   const scanner=qrScanner;
-   qrScanner=null;
-   $('reader').hidden=true;
-   $('closeCam').hidden=true;
-   if(scanner){
-    try{await scanner.stop();}catch(stopError){}
-    try{scanner.clear();}catch(clearError){}
-   }
-   const detail=String(e?.message||e);
-   if(/permission|notallowed|denied/i.test(detail)){
-    msg('No se concedió permiso para usar la cámara. Autoriza la cámara para este sitio en los ajustes del navegador y vuelve a intentarlo.');
-   }else if(/notfound|devicesnotfound/i.test(detail)){
-    msg('No se encontró una cámara disponible en este dispositivo.');
-   }else{
-    msg('No se pudo iniciar el lector QR: '+detail);
-   }
-  }
+  closeCam();
+  msg(e.message);
  }
 };
 
@@ -1652,12 +1695,24 @@ $('hist').onclick=()=>action(async()=>{
  }
 });
 
-window.addEventListener('online',sync);
+window.addEventListener('online',async()=>{
+ if(profile?.rol==='vigilante'){
+  try{
+   const ok=await renovarSesionVigilante();
+   if(ok){await sync();if(turn)gps();}
+  }catch(e){msg('No se pudo validar la sesión al recuperar conexión. Los registros locales se conservarán.');}
+ }else sync();
+});
 setInterval(sync,60000);
 
-document.addEventListener('visibilitychange',()=>{
- if(document.hidden)closeCam();
- else gps();
+document.addEventListener('visibilitychange',async()=>{
+ if(document.hidden){closeCam();return;}
+ if(profile?.rol==='vigilante'){
+  try{
+   const ok=await renovarSesionVigilante();
+   if(ok){await sync();if(turn)gps();}
+  }catch(e){msg('No se pudo renovar la sesión. Verifica la conexión; los registros locales se conservarán.');}
+ }else gps();
 });
 window.addEventListener('pagehide',closeCam);
 
