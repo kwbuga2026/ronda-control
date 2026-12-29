@@ -35,6 +35,9 @@ label{display:block;margin-top:8px}
 .action-button{background:#176b45!important;color:white!important;font-weight:bold}
 .main-report-button{background:#087b48!important;color:white!important;font-size:19px!important;font-weight:800!important;padding:18px!important;border:3px solid #075b36!important;margin:15px 0 20px!important;box-shadow:0 3px 8px #0003}
 .report-photo{max-width:260px;display:block;margin-top:10px;border-radius:8px}
+#movementMap{width:100%;height:420px;min-height:320px;border:1px solid #cbd6df;border-radius:10px;z-index:1}
+.map-summary{background:#eef6fb;border:1px solid #cbd8e2;border-radius:8px;padding:10px;margin:10px 0}
+.map-legend{font-size:13px;color:#52677b;margin:6px 0 12px}
 .bulk-help{background:#eef6fb;border-left:4px solid #176b45;padding:10px;border-radius:6px}
 .admin-card{border:1px solid #cbd8e2;border-radius:12px;padding:16px;margin:12px 0}
 .admin-button{background:#176b45!important;color:white!important;font-weight:bold}
@@ -1447,6 +1450,64 @@ async function createPhotoUrl(path){
  return data?.signedUrl||null;
 }
 
+// MAPA DE RECORRIDOS GPS (Leaflet + OpenStreetMap)
+let leafletPromise=null;
+function loadLeaflet(){
+ if(window.L)return Promise.resolve(window.L);
+ if(leafletPromise)return leafletPromise;
+ leafletPromise=new Promise((resolve,reject)=>{
+  if(!document.querySelector('link[data-leaflet]')){
+   const css=document.createElement('link');css.rel='stylesheet';
+   css.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';css.dataset.leaflet='1';
+   document.head.append(css);
+  }
+  const script=document.createElement('script');
+  script.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+  script.onload=()=>window.L?resolve(window.L):reject(Error('No se pudo inicializar Leaflet.'));
+  script.onerror=()=>reject(Error('No se pudo cargar el mapa. Verifica la conexión a internet.'));
+  document.head.append(script);
+ });
+ return leafletPromise;
+}
+
+function escapeMapText(value){return String(value??'').replace(/[&<>\"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[ch]));}
+
+async function renderMovementMap(rows,points,users,rounds){
+ const gpsRows=rows.filter(r=>Number.isFinite(Number(r.latitud))&&Number.isFinite(Number(r.longitud))&&
+  r.latitud!==null&&r.longitud!==null&&Math.abs(Number(r.latitud))<=90&&Math.abs(Number(r.longitud))<=180)
+  .sort((a,b)=>new Date(a.fecha)-new Date(b.fecha));
+ const section=el('section');section.className='admin-card';
+ section.append(el('h3','RECORRIDO GPS DEL VIGILANTE'));
+ if(!gpsRows.length){section.append(el('p','No hay coordenadas GPS válidas para los filtros seleccionados.'));return section;}
+ const mapInfo=el('div',gpsRows.length+' posiciones GPS registradas · '+new Date(gpsRows[0].fecha).toLocaleString('es-CO')+' a '+new Date(gpsRows[gpsRows.length-1].fecha).toLocaleString('es-CO'));
+ mapInfo.className='map-summary';section.append(mapInfo);
+ section.append(el('p','La línea conecta las ubicaciones en orden cronológico. Selecciona un punto para consultar su fecha y hora.'));
+ const mapBox=el('div');mapBox.id='movementMap';mapBox.setAttribute('role','img');mapBox.setAttribute('aria-label','Mapa del recorrido GPS del vigilante');section.append(mapBox);
+ section.append(el('p','Mapa © OpenStreetMap · La precisión depende del GPS y de la frecuencia de conexión del dispositivo.'));
+ try{
+  const L=await loadLeaflet();
+  const map=L.map(mapBox,{scrollWheelZoom:false});
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+   maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+  }).addTo(map);
+  const coords=gpsRows.map(r=>[Number(r.latitud),Number(r.longitud)]);
+  if(coords.length>1)L.polyline(coords,{color:'#087bce',weight:5,opacity:.8}).addTo(map);
+  gpsRows.forEach((r,i)=>{
+   const round=rounds.find(x=>x.id===r.ronda_id);
+   const guard=users.find(x=>x.id===round?.vigilante_id)?.nombre||'Vigilante';
+   const point=points.find(x=>x.id===r.punto_id);
+   const title=(i===0?'Inicio del recorrido':i===gpsRows.length-1?'Última posición':'Posición GPS');
+   const popup='<strong>'+escapeMapText(title)+'</strong><br>'+escapeMapText(guard)+'<br>'+escapeMapText(new Date(r.fecha).toLocaleString('es-CO'))+'<br>'+(point?'QR: '+escapeMapText(point.codigo)+' · '+escapeMapText(point.nombre):'Registro: '+escapeMapText(r.tipo||'GPS'));
+   L.circleMarker(coords[i],{radius:i===0||i===gpsRows.length-1?8:5,color:i===0?'#16803c':i===gpsRows.length-1?'#c0392b':'#075b9a',fillOpacity:.9,weight:2}).addTo(map).bindPopup(popup);
+  });
+  map.fitBounds(L.latLngBounds(coords).pad(.18));
+  setTimeout(()=>map.invalidateSize(),150);
+ }catch(e){
+  mapBox.replaceWith(el('p',e.message));
+ }
+ return section;
+}
+
 $('runReport').onclick=()=>action(async()=>{
  const from=$('reportFrom').value;
  const to=$('reportTo').value;
@@ -1512,6 +1573,8 @@ $('runReport').onclick=()=>action(async()=>{
 
  const root=$('reportResults');
  root.replaceChildren();
+ const movementMap=await renderMovementMap(reportRows,reportPoints,reportUsers,filteredRounds);
+ root.append(movementMap);
 
  for(const r of reportRows){
   const round=filteredRounds.find(x=>x.id===r.ronda_id);
