@@ -55,9 +55,10 @@ label{display:block;margin-top:8px}
  body>#print:not([hidden]){display:block!important;max-width:none;margin:0;padding:8mm;color:#000;background:#fff}
  #print img{max-width:65mm;width:auto;max-height:75mm;object-fit:contain}
  #print .print-card{border:1px solid #777;padding:12px;margin:10px 0;page-break-inside:avoid}
- #print .qr-labels{display:grid;grid-template-columns:repeat(2,1fr);gap:8mm}
- #print .qr-label{border:1px solid #333;padding:7mm;text-align:center;break-inside:avoid;page-break-inside:avoid;min-height:65mm}
- #print .qr-label img{display:block;width:42mm;max-width:42mm;height:42mm;max-height:42mm;margin:4mm auto}
+ #print .qr-labels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(4,56mm);gap:5mm}
+ #print .qr-label{border:1px solid #333;padding:4mm;text-align:center;break-inside:avoid;page-break-inside:avoid;min-height:56mm;box-sizing:border-box}
+ #print .qr-label:nth-child(8n+1):not(:first-child){break-before:page;page-break-before:always}
+ #print .qr-label img{display:block;width:35mm;max-width:35mm;height:35mm;max-height:35mm;margin:2mm auto}
  #print h1,#print h2{margin-bottom:10px}
  #print p{margin:5px 0}
 }
@@ -171,6 +172,7 @@ Pulsa actualizar historial para consultar las copias guardadas.
 <label>Código (hasta 17 caracteres)<input id="pc" maxlength="17"></label>
 <button id="add">Crear punto</button>
 <button id="points">Consultar QR</button>
+<button id="printManyQr" type="button" class="action-button">IMPRIMIR VARIOS QR (8 POR PÁGINA)</button>
 <div id="plist"></div>
 <hr>
 <h3>Carga Masiva QR</h3>
@@ -1282,6 +1284,24 @@ $('bulkCreatePrint').onclick=()=>action(async()=>{
 
  msg('Puntos QR creados: '+created+'. Se abrirá la impresión.');
  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+ window.print();
+});
+
+// IMPRESIÓN MASIVA DE QR ACTIVOS DE LA SEDE SELECCIONADA
+$('printManyQr').onclick=()=>action(async()=>{
+ const sedeId=$('ps').value;
+ if(!sedeId)throw Error('Selecciona una sede.');
+ const rows=await check(sb.from('puntos_qr').select('id,nombre,codigo')
+  .eq('sede_id',sedeId).eq('activo',true).order('nombre',{ascending:true}));
+ if(!rows.length)throw Error('No hay puntos QR activos para imprimir en esta sede.');
+ const area=$('print');
+ area.replaceChildren();
+ area.append(el('h2','CÓDIGOS QR · '+rows.length+' PUNTOS'));
+ const labels=el('div');
+ labels.className='qr-labels';
+ rows.forEach(point=>labels.append(makeQrLabel(point)));
+ area.append(labels);
+ area.hidden=false;
  window.print();
 });
 
