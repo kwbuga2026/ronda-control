@@ -196,6 +196,7 @@ Pulsa actualizar historial para consultar las copias guardadas.
 <label>Fecha hasta<input type="date" id="reportTo"></label>
 <label>Sede<select id="reportSite"><option value="">Todas las sedes</option></select></label>
 <label>Vigilante<select id="reportGuard"><option value="">Todos los vigilantes</option></select></label>
+<label>Turno<select id="reportTurn"><option value="">Todos los turnos</option></select></label>
 <button id="runReport" class="action-button">CONSULTAR REPORTE GENERAL</button>
 <button id="printReport" disabled>IMPRIMIR REPORTE GENERAL</button>
 <div id="reportResults"></div>
@@ -1513,6 +1514,7 @@ $('runReport').onclick=()=>action(async()=>{
  const to=$('reportTo').value;
  const siteId=$('reportSite').value;
  const guardId=$('reportGuard').value;
+ const turnId=$('reportTurn').value;
 
  if(from&&to&&from>to)
   throw Error('La fecha inicial no puede ser posterior a la fecha final.');
@@ -1547,9 +1549,21 @@ $('runReport').onclick=()=>action(async()=>{
  reportRounds=await check(sb.from('rondas')
   .select('id,inicio,fin,sede_id,vigilante_id').in('id',roundIds));
 
- const filteredRounds=reportRounds.filter(r=>
+ const eligibleRounds=reportRounds.filter(r=>
   (!siteId||r.sede_id===siteId)&&(!guardId||r.vigilante_id===guardId)
  );
+ const turnSelect=$('reportTurn');
+ const previousTurn=turnId;
+ turnSelect.replaceChildren(new Option('Todos los turnos',''));
+ eligibleRounds.slice().sort((a,b)=>new Date(b.inicio)-new Date(a.inicio)).forEach(r=>{
+  const guardName='Turno';
+  const start=r.inicio?new Date(r.inicio).toLocaleString('es-CO'):'Inicio no disponible';
+  const finish=r.fin?new Date(r.fin).toLocaleString('es-CO'):'En curso';
+  const option=new Option(guardName+' · '+start+' · '+finish,r.id);
+  turnSelect.add(option);
+ });
+ if(previousTurn&&eligibleRounds.some(r=>r.id===previousTurn))turnSelect.value=previousTurn;
+ const filteredRounds=eligibleRounds.filter(r=>!turnSelect.value||r.id===turnSelect.value);
 
  const allowed=new Set(filteredRounds.map(r=>r.id));
  reportRows=records.filter(r=>allowed.has(r.ronda_id));
